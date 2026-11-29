@@ -182,6 +182,42 @@ export function Gallery({ ids, rowHeight = 260, maxHeight = 560, singleRow = fal
   );
 }
 
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'video/quicktime': 'mov', 'video/mp4': 'mp4', 'video/webm': 'webm' };
+/** Phones and tablets get the Share sheet (Save Image / Save Video); computers get a normal download. */
+const useShareSheet = () => window.matchMedia('(pointer: coarse)').matches && typeof navigator.canShare === 'function';
+
+function mediaFileName(m: Media) {
+  const d = new Date(m.takenAt ?? Date.now());
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+  const ext = EXT[m.blob.type] ?? (m.kind === 'video' ? 'mov' : 'jpg');
+  return `Paul Remembers ${stamp}.${ext}`;
+}
+
+/** In the full-screen viewer: save this photo or video to the device. */
+function SaveMediaButton({ media }: { media: Media }) {
+  const share = useShareSheet();
+  const save = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const name = mediaFileName(media);
+    const file = new File([media.blob], name, { type: media.blob.type || (media.kind === 'video' ? 'video/quicktime' : 'image/jpeg') });
+    if (share && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (err) { if ((err as Error).name === 'AbortError') return; }
+    }
+    const url = URL.createObjectURL(file);
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+  const label = share ? 'Save' : 'Download';
+  return (
+    <button className="lightbox-save" onClick={save} title={`${label} this ${media.kind === 'video' ? 'video' : 'photo'}`}>
+      <Icon name="download" /> {label}
+    </button>
+  );
+}
+
 /** Full-screen viewer for photos and videos, with arrow-key navigation. */
 export function Lightbox({ ids, start, onClose }: { ids: string[]; start: number; onClose: () => void }) {
   const [i, setI] = useState(start);
@@ -205,6 +241,7 @@ export function Lightbox({ ids, start, onClose }: { ids: string[]; start: number
         {media?.caption && <div className="lightbox-caption">{media.caption}</div>}
       </div>
       <button className="lightbox-close" onClick={onClose} aria-label="Close">×</button>
+      {media && media.kind !== 'audio' && media.blob && <SaveMediaButton media={media} />}
       {i > 0 && <button className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), setI(i - 1))} aria-label="Previous">‹</button>}
       {i < ids.length - 1 && <button className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), setI(i + 1))} aria-label="Next">›</button>}
     </div>
