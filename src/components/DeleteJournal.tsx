@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { accountLabel, backupFileName, buildBackup, saveBackup } from '../backup';
+import { accountLabel, backupFileName, buildBackup } from '../backup';
 import { addLog } from '../autoBackup';
 import { syncSoon, useCloud } from '../cloud/cloud';
 import { clearShares } from '../cloud/sharing';
@@ -7,6 +7,7 @@ import { usePeople } from '../cloud/people';
 import { db, deleteJournal, deleteJournalsAndEntries, isSystemJournal, orphansJournal, ORPHANS_NAME, type Journal } from '../db';
 import { Dialog } from './Sharing';
 import { IosSaveTip } from './IosSaveTip';
+import { ReadyToSave, useBackupSaver } from './SaveBackup';
 
 type Choice = 'move' | 'orphans' | 'delete';
 
@@ -42,20 +43,22 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
   const shared = sharedByMe(journal);
   const deleting = entries > 0 && choice === 'delete';
 
-  const backup = async () => {
-    setBusy(true);
-    setMsg('');
+  const saver = useBackupSaver(async (saved, b) => {
+    await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
+    setBackedUp(true);
+  });
+  const guard = (fn: () => Promise<void>) => async () => {
+    setBusy(true); setMsg('');
     try {
-      const { saved, backup: b } = await saveBackup(() => buildBackup([journal.id]), backupFileName(journal.name));
-      if (!saved || !b) return; // cancelled
-      await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
-      setBackedUp(true);
+      await fn();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  const backup = guard(() => saver.start(() => buildBackup([journal.id]), backupFileName(journal.name)));
+  const saveReady = guard(saver.saveReady);
 
   const go = async () => {
     setBusy(true);
@@ -132,7 +135,8 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
           <div className="row">
             <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
           </div>
-          <IosSaveTip after={backedUp} />
+          {!saver.ready && <IosSaveTip after={backedUp} />}
+          <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
           <p className="muted small"><strong>Step 2:</strong> delete when you are ready.</p>
         </>
       )}

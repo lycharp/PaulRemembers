@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { allowFolder, getDaily, nextSlot, runDailyIfDue, saveDailyByDownload, saveDailyToFolder, type Waiting } from '../autoBackup';
 import { useCloud } from '../cloud/cloud';
 import { getSetting } from '../db';
+import { shareFirst } from '../backup';
 import { BackupReminder } from './BackupReminder';
 import { isIPhoneOrIPad } from './IosSaveTip';
 
@@ -57,15 +58,17 @@ export function DailyBackupBar() {
 
   const save = async () => {
     setBusy(true);
+    let done = true;
     try {
       if (waiting.kind === 'save') {
-        await saveDailyByDownload(waiting);
-        setSaved(true);
+        // On iPhone and iPad this opens the Share sheet; closing it keeps the bar.
+        done = await saveDailyByDownload(waiting);
+        if (done && !shareFirst()) setSaved(true);
       } else if (waiting.kind === 'allow') {
         if (await allowFolder()) await saveDailyToFolder();
       }
     } finally {
-      setWaiting({ kind: 'none' });
+      if (done) setWaiting({ kind: 'none' });
       setBusy(false);
     }
   };
@@ -73,7 +76,7 @@ export function DailyBackupBar() {
   return (
     <div className="update-bar" role="status">
       <span className="wrap">
-        {waiting.kind === 'allow' ? <>Time for your daily backup. Allow saving to “{waiting.folder}”.</> : <>Your daily backup is ready.</>}
+        {waiting.kind === 'allow' ? <>Time for your daily backup. Allow saving to “{waiting.folder}”.</> : shareFirst() ? <>Your daily backup is ready. Tap <strong>Save</strong>, then <strong>Save to Files</strong>.</> : <>Your daily backup is ready.</>}
       </span>
       <button className="btn primary" onClick={save} disabled={busy}>{waiting.kind === 'allow' ? 'Allow and save' : 'Save'}</button>
       <button className="link" onClick={() => setLater(true)}>Later</button>

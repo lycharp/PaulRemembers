@@ -3,6 +3,7 @@ import { db, defaultJournalId, isOwnJournal, type Entry, type Journal, type Medi
 import { cloudUser, syncNow } from './cloud/cloud';
 import { clearShares, membersOf, setMembers, type Member } from './cloud/sharing';
 import { sdb } from './cloud/sync';
+import { isIPhoneOrIPad } from './components/IosSaveTip';
 
 /**
  * Everything lives in this browser's storage, so a backup file is the way to
@@ -217,7 +218,7 @@ export function backupFileName(journalName?: string, d = new Date()) {
   return `Paul Remembers backup - ${accountLabel()}${journal} - ${fileDate(d)}.zip`;
 }
 
-export type Saved = { where: 'file' | 'download'; file: string } | null;
+export type Saved = { where: 'file' | 'download' | 'share'; file: string } | null;
 
 /** This browser has a "Save as" window (Edge and Chrome on a computer). */
 export const canSaveAs = () => typeof window !== 'undefined' && 'showSaveFilePicker' in window && window.isSecureContext;
@@ -262,4 +263,35 @@ export function download(blob: Blob, name: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+/**
+ * iPhone and iPad: a normal download doesn't work in the home-screen app (it
+ * flashes and nothing is saved, WebKit bug 209407), so the backup goes to the
+ * Share sheet instead, where the person picks Save to Files. The Share sheet
+ * only opens straight after a tap, so the backup is made first and a second
+ * tap ("Save backup") opens it.
+ */
+export function shareFirst(): boolean {
+  if (!isIPhoneOrIPad() || typeof navigator.canShare !== 'function') return false;
+  try {
+    return navigator.canShare({ files: [new File([], 'backup.zip', { type: 'application/zip' })] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open the Share sheet with a backup file. Call it first thing in a tap, before
+ * any await. Returns false if the person closed the Share sheet.
+ */
+export async function shareBackup(blob: Blob, name: string): Promise<boolean> {
+  const file = new File([blob], name, { type: 'application/zip' });
+  try {
+    await navigator.share({ files: [file] });
+    return true;
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') return false;
+    throw e;
+  }
 }
