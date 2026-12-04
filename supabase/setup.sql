@@ -650,3 +650,19 @@ end $$;
 drop trigger if exists clear_comments on public.journal_members;
 create trigger clear_comments after delete on public.journal_members
   for each row execute function public.clear_comments();
+
+-- ─── V5: "Opened" and "Leave" for shared journals ─────────────────────────
+-- When someone first opens a journal shared with them, so the owner sees "Opened".
+alter table public.journal_members add column if not exists opened_at timestamptz;
+create or replace function public.mark_journal_opened(j text) returns void
+language sql security definer set search_path = public as $$
+  update journal_members set opened_at = now()
+  where journal_id = j and lower(email) = lower(auth.jwt() ->> 'email') and opened_at is null
+$$;
+revoke execute on function public.mark_journal_opened(text) from public, anon;
+grant execute on function public.mark_journal_opened(text) to authenticated;
+
+-- Anyone can leave a journal shared with them (the owner can share it again).
+drop policy if exists "member leaves" on public.journal_members;
+create policy "member leaves" on public.journal_members for delete to authenticated
+  using (lower(email) = lower(auth.jwt() ->> 'email'));

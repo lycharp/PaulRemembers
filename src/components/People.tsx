@@ -159,7 +159,7 @@ export function ProfileCard({ required }: { required?: boolean }) {
       {required ? (
         <>
           <h2>Welcome! Pick your name and icon</h2>
-          <p className="muted">In shared journals, each entry shows the icons of everyone who wrote or changed it, so people know who wrote what. Type your name, select an icon, then press Save. You can change them any time in Settings.</p>
+          <p className="muted">In shared journals, each entry shows the icons of everyone who wrote or changed it, so people know who wrote what. Type your name, select an icon, then press Save. You can change them any time in Account.</p>
         </>
       ) : (
         <>

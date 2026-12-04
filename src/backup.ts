@@ -219,7 +219,7 @@ export async function restoreBackup(b: OpenedBackup, journalIds: string[], share
       }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      result.warning = `Your entries are back, but sharing could not be set up (${why}). You can share the journal again from Settings → Share a journal.`;
+      result.warning = `Your entries are back, but sharing could not be set up (${why}). You can share the journal again from Settings → My Journals → Share a journal.`;
     }
   }
   return result;

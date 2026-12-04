@@ -158,30 +158,6 @@ function ShareEntryDialog({ entryId, onClose }: { entryId: string; onClose: () =
 
 // ─── Sharing whole journals (Settings) ─────────────────────────────────────
 
-export function JournalSharingCard() {
-  const cloud = useCloud();
-  const journals = useLiveQuery(() => db.journals.toArray() as Promise<LocalJournal[]>, []);
-  if (!cloud.user || cloud.otherAccount || !journals) return null;
-  const mine = journals.filter((j) => !j.role || j.role === 'owner');
-  const shared = journals.filter((j) => j.role && j.role !== 'owner');
-  return (
-    <section className="card pad">
-      <h3>Share a journal</h3>
-      <p className="muted">You can share with people who already use Paul Remembers. To add someone new, ask Paul to invite them. Viewers can read a journal; editors can also add and change entries.</p>
-      <p className="muted small">When you press <strong>Share</strong>, the app emails them an invite straight away. You get a copy, and if they reply, it comes to you. To send it again, press <strong>Send invite</strong> next to their name. They sign in with that same email address, and the journal shows up for them. To change what someone can do, use the choice next to their name.</p>
-      {mine.map((j) => <JournalMembers key={j.id} journal={j} />)}
-      {shared.length > 0 && (
-        <>
-          <h4>Shared with you</h4>
-          <ul className="plain">
-            {shared.map((j) => <li key={j.id}>{j.name} <span className="muted small">from {j.ownerEmail ?? 'someone'} · you can {j.role === 'editor' ? 'edit' : 'read'}</span></li>)}
-          </ul>
-        </>
-      )}
-    </section>
-  );
-}
-
 type Sender = 'gmail' | 'outlook' | 'yahoo' | 'app' | 'copy';
 const SENDERS: { id: Sender; label: string }[] = [
   { id: 'gmail', label: 'Gmail' },
@@ -218,8 +194,9 @@ const isTouch = () => matchMedia('(pointer: coarse)').matches;
  * If it can't be sent, a box explains why and offers the old ways: open it in
  * Gmail (or another) to paste and send yourself, or copy it.
  */
-export function SendInvite({ to, mail, journalId, autoSend, onAutoSent, onSent }: {
+export function SendInvite({ to, mail, journalId, autoSend, onAutoSent, onSent, label = 'Send invite' }: {
   to: string;
+  label?: string;
   mail: () => InviteEmail;
   /** The journal being shared, or null for an invite to the app. */
   journalId: string | null;
@@ -277,7 +254,7 @@ export function SendInvite({ to, mail, journalId, autoSend, onAutoSent, onSent }
   const close = () => { setFailed(undefined); setCopied(false); };
   return (
     <>
-      <button className="btn small ghost" disabled={sending} onClick={send}>{sending ? 'Sending…' : 'Send invite'}</button>
+      <button className="btn small ghost" disabled={sending} onClick={send}>{sending ? 'Sending…' : label}</button>
       {failed !== undefined && (
         <Dialog title={`Couldn't send the invite to ${to}`} onClose={close}>
           {copied ? (
@@ -310,20 +287,26 @@ function MemberPerson({ person }: { person?: Person }) {
   return <><span className="member-person"><PersonIcon id={person.id} person={person} /> {nameOf(person)} ·</span>{' '}</>;
 }
 
-function JournalMembers({ journal }: { journal: LocalJournal }) {
+/** Tells a journal's list of people to look again (after the Share a journal box adds someone). */
+const SHARED_EVENT = 'pr:shared';
+function announceShared(journalId: string, email?: string) {
+  window.dispatchEvent(new CustomEvent(SHARED_EVENT, { detail: { journalId, email } }));
+}
+
+/**
+ * Settings → My Journals: the people a journal is shared with, right under it.
+ * Each shows whether they've opened it, Can read / Can edit, Send again and Remove.
+ * New people are added with the "Share a journal" box (ShareJournalDialog).
+ */
+export function JournalShares({ journal }: { journal: LocalJournal }) {
   const [members, setMembers] = useState<Member[]>();
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Member['role']>('viewer');
   const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
   const [requests, setRequests] = useState<InviteRequest[]>([]);
-  const [outsider, setOutsider] = useState<{ email: string; role: Member['role'] }>();
   // The person just shared with: their invite is sent by itself.
   const [justAdded, setJustAdded] = useState<string>();
   // "Invite sent" next to each person you've sent one to (this visit).
   const [sent, setSent] = useState<Record<string, string>>({});
   const { byEmail } = usePeople();
-  const { admin } = useAdmin();
   const myName = useMyName();
   const { user } = useCloud();
   const ownerName = user?.email?.split('@')[0] ?? 'Me';
@@ -334,44 +317,16 @@ function JournalMembers({ journal }: { journal: LocalJournal }) {
     return listMembers(journal.id).then(setMembers, () => setMembers([]));
   };
   useEffect(() => {
-    reload();
+    void reload();
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ journalId: string; email?: string }>).detail;
+      if (d.journalId !== journal.id) return;
+      void reload().then(() => d.email && setJustAdded(d.email));
+    };
+    window.addEventListener(SHARED_EVENT, on);
+    return () => window.removeEventListener(SHARED_EVENT, on);
   }, [journal.id]);
 
-  const add = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setMsg('');
-    setOutsider(undefined);
-    try {
-      const who = email.trim().toLowerCase();
-      await addMember(journal.id, who, role);
-      setEmail('');
-      await reload();
-      setJustAdded(who);
-    } catch (err) {
-      // Not in the app yet: offer to ask Paul (admins never get here, sharing invites them).
-      if (!admin && errText(err) === NOT_INVITED) setOutsider({ email: email.trim().toLowerCase(), role });
-      else setMsg(errText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const ask = async () => {
-    if (!outsider) return;
-    setBusy(true);
-    try {
-      await requestInvite(journal.id, outsider.email, outsider.role);
-      setOutsider(undefined);
-      setEmail('');
-      setMsg(`Asked Paul to invite ${outsider.email}. Once he approves, this journal is shared with them, and you can press "Send invite" next to their name.`);
-      await reload();
-    } catch (err) {
-      setMsg(errText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
   const clear = async (r: InviteRequest) => {
     if (r.status === 'waiting' && !(await askSure({
       message: <>Cancel your request to share “{journal.name}” with <strong>{r.email}</strong>?</>,
@@ -396,17 +351,20 @@ function JournalMembers({ journal }: { journal: LocalJournal }) {
     await reload();
   };
   const asked = requests.filter((r) => !members?.some((m) => m.email === r.email));
+  if (!members?.length && !asked.length && !msg) return null;
 
   return (
-    <div className="journal-members">
-      <h4>{journal.name}</h4>
-      {members?.length ? (
+    <div className="journal-shares">
+      {members && members.length > 0 && (
         <ul className="plain">
           {members.map((m) => (
             <li key={m.email} className="row">
               <span className="grow">
                 <MemberPerson person={byEmail.get(m.email.toLowerCase())} />
-                {m.email}
+                {m.email}{' '}
+                {m.opened_at !== undefined && (m.opened_at
+                  ? <span className="pill ok" title={`First opened ${new Date(m.opened_at).toLocaleDateString()}`}>Opened</span>
+                  : <span className="pill wait">Not opened yet</span>)}
                 {sent[m.email] && <span className="muted small"> · {sent[m.email]}{/…$|not sent/.test(sent[m.email]) ? '' : ' ✓'}</span>}
               </span>
               <select className="text-input small-select" value={m.role} aria-label={`What ${m.email} can do`}
@@ -414,7 +372,7 @@ function JournalMembers({ journal }: { journal: LocalJournal }) {
                 <option value="viewer">Can read</option>
                 <option value="editor">Can edit</option>
               </select>
-              <SendInvite to={m.email} journalId={journal.id} autoSend={justAdded === m.email} onAutoSent={() => setJustAdded(undefined)}
+              <SendInvite to={m.email} journalId={journal.id} label="Send again" autoSend={justAdded === m.email} onAutoSent={() => setJustAdded(undefined)}
                 onSent={(where) => setSent((all) => ({ ...all, [m.email]: where }))}
                 mail={() => journalInvite(`${myName || ownerName} · ${journal.name}`, m.email, m.role, myName, byEmail.has(m.email.toLowerCase()))} />
               <button className="btn small ghost danger" onClick={async () => {
@@ -429,7 +387,7 @@ function JournalMembers({ journal }: { journal: LocalJournal }) {
             </li>
           ))}
         </ul>
-      ) : members && !asked.length && <p className="muted small">Only you.</p>}
+      )}
       {asked.length > 0 && (
         <ul className="plain">
           {asked.map((r) => (
@@ -445,26 +403,110 @@ function JournalMembers({ journal }: { journal: LocalJournal }) {
           ))}
         </ul>
       )}
-      <form className="row" onSubmit={add}>
-        <input className="text-input grow" type="email" required placeholder="New email invite" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <select className="text-input" value={role} onChange={(e) => setRole(e.target.value as Member['role'])}>
-          <option value="viewer">Can read</option>
-          <option value="editor">Can edit</option>
-        </select>
-        <button className="btn" disabled={busy}>Share</button>
-      </form>
-      {outsider && (
-        <div className="notice warn">
-          <strong>{outsider.email} isn't in Paul Remembers yet.</strong>
-          <p className="small">Paul has to invite them first. Ask him, and once he approves, they're invited and this journal is shared with them automatically.</p>
-          <div className="row">
-            <button className="btn primary small" disabled={busy} onClick={ask}>Ask Paul to invite them</button>
-            <button className="btn small ghost" onClick={() => setOutsider(undefined)}>Never mind</button>
-          </div>
-        </div>
-      )}
       {msg && <p className="small">{msg}</p>}
     </div>
+  );
+}
+
+/**
+ * The "Share a journal" box: pick the journal, type their email, choose Can read
+ * or Can edit, then Send invite. The invite is emailed straight away, and the
+ * person shows up under that journal in My Journals.
+ */
+export function ShareJournalDialog({ journals, initial, onClose }: { journals: LocalJournal[]; initial?: string; onClose: () => void }) {
+  const [journalId, setJournalId] = useState(initial ?? journals[0]?.id ?? '');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Member['role']>('viewer');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [outsider, setOutsider] = useState<{ email: string; role: Member['role'] }>();
+  const [asked, setAsked] = useState('');
+  const { admin } = useAdmin();
+  const journal = journals.find((j) => j.id === journalId);
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!journal) return;
+    setBusy(true);
+    setMsg('');
+    setOutsider(undefined);
+    const who = email.trim().toLowerCase();
+    try {
+      await addMember(journal.id, who, role);
+      announceShared(journal.id, who);
+      onClose();
+    } catch (err) {
+      // Not in the app yet: offer to ask Paul (admins never get here, sharing invites them).
+      if (!admin && errText(err) === NOT_INVITED) setOutsider({ email: who, role });
+      else setMsg(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ask = async () => {
+    if (!outsider || !journal) return;
+    setBusy(true);
+    try {
+      await requestInvite(journal.id, outsider.email, outsider.role);
+      announceShared(journal.id);
+      setAsked(`Asked Paul to invite ${outsider.email}. Once he approves, “${journal.name}” is shared with them, and you can press "Send again" next to their name.`);
+      setOutsider(undefined);
+    } catch (err) {
+      setMsg(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog title="Share a journal" onClose={onClose}>
+      {asked ? (
+        <>
+          <p>{asked}</p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn primary" onClick={onClose}>Done</button>
+          </div>
+        </>
+      ) : (
+        <form className="share-form" onSubmit={send}>
+          <label>
+            <span className="small">Journal</span>
+            <select className="text-input" value={journalId} onChange={(e) => { setJournalId(e.target.value); setOutsider(undefined); }}>
+              {journals.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="small">Their email</span>
+            <input className="text-input" type="email" required autoFocus placeholder="name@example.com" value={email}
+              onChange={(e) => { setEmail(e.target.value); setOutsider(undefined); }} />
+          </label>
+          <label>
+            <span className="small">What they can do</span>
+            <select className="text-input" value={role} onChange={(e) => setRole(e.target.value as Member['role'])}>
+              <option value="viewer">Can read</option>
+              <option value="editor">Can edit</option>
+            </select>
+          </label>
+          <p className="muted small">You can share with people who already use Paul Remembers. The app emails them an invite straight away, and they sign in with that same email address to see it.</p>
+          {outsider ? (
+            <div className="notice warn">
+              <strong>{outsider.email} isn't in Paul Remembers yet.</strong>
+              <p className="small">Paul has to invite them first. Ask him, and once he approves, they're invited and this journal is shared with them automatically.</p>
+              <div className="row">
+                <button type="button" className="btn primary small" disabled={busy} onClick={ask}>Ask Paul to invite them</button>
+                <button type="button" className="btn small ghost" onClick={() => setOutsider(undefined)}>Never mind</button>
+              </div>
+            </div>
+          ) : (
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+              <button className="btn primary" disabled={busy || !journal}>{busy ? 'Sending…' : 'Send invite'}</button>
+            </div>
+          )}
+          {msg && <p className="small">{msg}</p>}
+        </form>
+      )}
+    </Dialog>
   );
 }
 

@@ -1,21 +1,57 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { createJournal, db, getSetting, isOwnJournal, JOURNAL_COLORS, setSetting, updateJournal, type Journal } from '../db';
-import { DeleteJournalDialog } from './DeleteJournal';
-import { JournalDot, useJournals } from '../journals';
+import { db, getSetting, setSetting } from '../db';
 import { sha256 } from '../util';
-import { AccountCard } from './Account';
 import { PoquitoBadge } from './About';
-import { JournalSharingCard } from './Sharing';
 import { useAdmin } from '../cloud/admin';
 import { EraseCard } from './EraseCard';
 import { InstallCard } from './Install';
-import { Icon } from './Icon';
 import { BackupCard } from './BackupCard';
-import { ProfileCard } from './People';
 import { askSure } from './Confirm';
+import { MyJournalsCard, SharedJournalsCard } from './MyJournals';
+import { Icon, type IconName } from './Icon';
 
-export function Settings({ onLock }: { onLock: () => void }) {
+/** A card that opens another page (V5: Insights from Account, Import from Settings). */
+export function LinkCard({ href, icon, title, text }: { href: string; icon: IconName; title: string; text: string }) {
+  return (
+    <a className="card pad admin-link" href={href}>
+      <Icon name={icon} className="link-card-icon" />
+      <span className="grow">
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <span className="muted small">{text}</span>
+      </span>
+      <span aria-hidden>›</span>
+    </a>
+  );
+}
+
+/** V5: Account & Sync, Your name and icon, Appearance and Lock live on the Account page. */
+export function Settings() {
+  return (
+    <div className="settings">
+      <h1>Settings</h1>
+
+      <AdminLinkCard />
+      <MyJournalsCard />
+      <SharedJournalsCard />
+
+      <BackupCard />
+      <LinkCard href="#/import" icon="import" title="Import" text="Bring in entries exported from Apple's Journal app on your iPhone. Entries you already have are skipped." />
+
+      <InstallCard />
+
+      <EraseCard />
+
+      <section className="card pad">
+        <h3>About</h3>
+        <PoquitoBadge />
+      </section>
+    </div>
+  );
+}
+
+/** Account → Lock: a passcode for this device. */
+export function LockCard({ onLock }: { onLock: () => void }) {
   const [msg, setMsg] = useState('');
   const hasPass = useLiveQuery(async () => !!(await getSetting<string>('passcode')), []);
 
@@ -29,94 +65,23 @@ export function Settings({ onLock }: { onLock: () => void }) {
   };
 
   return (
-    <div className="settings">
-      <h1>Settings</h1>
-
-      <AdminLinkCard />
-      <AccountCard />
-      <ProfileCard />
-      <Journals />
-      <JournalSharingCard />
-
-      <AppearanceCard />
-
-      <BackupCard />
-
-      <section className="card pad">
-        <h3>Lock</h3>
-        <p className="muted">Ask for a passcode when Paul Remembers opens on this device. It covers all your journals. This keeps casual eyes out; it does not encrypt the data.</p>
-        <div className="row">
-          <button className="btn" onClick={setPasscode}>{hasPass ? 'Change passcode' : 'Set passcode'}</button>
-          {hasPass && (
-            <>
-              <button className="btn" onClick={onLock}>Lock now</button>
-              <button className="btn ghost danger" onClick={async () => {
-                if (!(await askSure({ message: 'Remove the passcode? Paul Remembers will open on this device without asking for it.', yes: 'Yes, remove passcode', note: 'To lock it again, set a new passcode.' }))) return;
-                await db.settings.delete('passcode');
-                setMsg('Passcode removed.');
-              }}>Remove passcode</button>
-            </>
-          )}
-        </div>
-      </section>
-
-      <InstallCard />
-
-      <EraseCard />
-
-      {msg && <div className="notice ok">{msg}</div>}
-
-      <section className="card pad">
-        <h3>About</h3>
-        <PoquitoBadge />
-      </section>
-    </div>
-  );
-}
-
-function Journals() {
-  // Journals shared with you are listed under "Share a journal"; only the owner can rename or delete one.
-  const journals = useJournals()?.filter(isOwnJournal);
-  const [deleting, setDeleting] = useState<Journal>();
-  const counts = useLiveQuery(async () => {
-    const m = new Map<string, number>();
-    await db.entries.each((e) => m.set(e.journalId, (m.get(e.journalId) ?? 0) + 1));
-    return m;
-  }, []);
-  if (!journals) return null;
-
-  const rename = async (id: string, old: string) => {
-    const name = prompt('New name for this journal', old);
-    if (name?.trim()) await updateJournal(id, { name: name.trim() });
-  };
-  const recolor = async (id: string, color?: string) => {
-    const i = JOURNAL_COLORS.indexOf(color ?? '');
-    await updateJournal(id, { color: JOURNAL_COLORS[(i + 1) % JOURNAL_COLORS.length] });
-  };
-  const add = async () => {
-    const name = prompt('Name for the new journal (for example Travel or Family)');
-    if (name?.trim()) await createJournal(name);
-  };
-
-  return (
     <section className="card pad">
-      <h3>Journals</h3>
-      <p className="muted">Keep separate journals, like Personal, Travel or Family. Every entry belongs to one journal; you can move an entry by editing it.</p>
-      <ul className="journal-manage">
-        {journals.map((j) => (
-          <li key={j.id}>
-            <button className="color-btn" title="Change colour" onClick={() => recolor(j.id, j.color)}><JournalDot color={j.color} /></button>
-            <span className="jm-name">{j.name}</span>
-            <span className="muted small">{counts ? `${counts.get(j.id) ?? 0} entries` : '…'}</span>
-            <button className="btn small ghost" onClick={() => rename(j.id, j.name)}>Rename</button>
-            {journals.length > 1 && <button className="btn small ghost danger" onClick={() => setDeleting(j)}>Delete</button>}
-          </li>
-        ))}
-      </ul>
-      <button className="btn" onClick={add}><Icon name="plus" className="inline-icon" /> New journal</button>
-      {deleting && counts && (
-        <DeleteJournalDialog journal={deleting} journals={journals} entries={counts.get(deleting.id) ?? 0} onClose={() => setDeleting(undefined)} />
-      )}
+      <h3>Lock</h3>
+      <p className="muted">Ask for a passcode when Paul Remembers opens on this device. It covers all your journals. This keeps casual eyes out; it does not encrypt the data.</p>
+      <div className="row">
+        <button className="btn" onClick={setPasscode}>{hasPass ? 'Change passcode' : 'Set passcode'}</button>
+        {hasPass && (
+          <>
+            <button className="btn" onClick={onLock}>Lock now</button>
+            <button className="btn ghost danger" onClick={async () => {
+              if (!(await askSure({ message: 'Remove the passcode? Paul Remembers will open on this device without asking for it.', yes: 'Yes, remove passcode', note: 'To lock it again, set a new passcode.' }))) return;
+              await db.settings.delete('passcode');
+              setMsg('Passcode removed.');
+            }}>Remove passcode</button>
+          </>
+        )}
+      </div>
+      {msg && <div className="notice ok">{msg}</div>}
     </section>
   );
 }
@@ -139,7 +104,7 @@ function AdminLinkCard() {
 type Theme = 'auto' | 'light' | 'dark';
 
 /** Light, Dark or Automatic (follows the phone or computer). Saved on this device only. */
-function AppearanceCard() {
+export function AppearanceCard() {
   const read = (): Theme => {
     try {
       const t = localStorage.getItem('pr.theme');

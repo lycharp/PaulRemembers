@@ -15,8 +15,8 @@ PR links go to https://github.com/lycharp/PaulRemembers/pull/NUMBER.
 | Never say the app backs up your data for you. People make their own backups. | 2026-11 | Project chat |
 | Combine related changes into fewer pull requests. | 2026-11-16 | Project chat |
 | Merge with GitHub's normal "Merge pull request" button (not squash or rebase), because the version number counts merge commits. | 2026-11-10 | [#31](https://github.com/lycharp/PaulRemembers/pull/31) |
-| Version numbers: each merged PR adds .1. A big change starts a new number: 2.0 = #44, 3.0 = #56, 4.0 = #67. About shows the version and its date. Before 2.0 the version was "1." plus the latest PR number. | 2026-11-16 | [#45](https://github.com/lycharp/PaulRemembers/pull/45) |
-| Before each new major version, save main as a branch (`v2`, `v3`) and keep it. | 2026-11-17 | [#56](https://github.com/lycharp/PaulRemembers/pull/56), [#67](https://github.com/lycharp/PaulRemembers/pull/67) |
+| Version numbers: each merged PR adds .1. A big change starts a new number: 2.0 = #44, 3.0 = #56, 4.0 = #67, 5.0 = the V5 Settings and Account PR. About shows the version and its date. Before 2.0 the version was "1." plus the latest PR number. | 2026-11-16 | [#45](https://github.com/lycharp/PaulRemembers/pull/45) |
+| Before each new major version, save main as a branch (`v2`, `v3`, `v4`) and keep it. | 2026-11-17 | [#56](https://github.com/lycharp/PaulRemembers/pull/56), [#67](https://github.com/lycharp/PaulRemembers/pull/67) |
 | Paul's own journal export and entries are private and are never committed to the repo. | 2026-11-01 | [#1](https://github.com/lycharp/PaulRemembers/pull/1) |
 | Paul runs `supabase/setup.sql` himself in the Supabase SQL Editor after any PR that changes it. | 2026-11-02 | [#3](https://github.com/lycharp/PaulRemembers/pull/3) |
 | Every PR that makes or changes a decision adds a row to this file. | 2026-11-24 | This file |
@@ -27,6 +27,12 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-04 | Version 5.0: Account holds Account & Sync, Your name and icon, Appearance and Lock (Appearance and Lock also show when signed out). Settings holds My Journals, Shared Journals, Backup, Install, Erase and About. | V5 PR |
+| 2026-12-04 | My Journals lists the people each journal is shared with right under it (Can read / Can edit, Send again, Remove). New shares use a "Share a journal" button at the bottom, or "Share" next to a journal: pick the journal, type the email, choose Can read or Can edit, Send invite. | V5 PR |
+| 2026-12-04 | Shares show "Not opened yet" or "Opened" (when the person first opens the journal). Paul asked about a real Accept step and decided to skip it for now: it adds one more thing for friends to miss. Needs setup.sql. | V5 PR |
+| 2026-12-04 | Shared Journals has its own panel, with Leave to remove a journal someone shared with you. Needs setup.sql. | V5 PR |
+| 2026-12-04 | Insights and Import leave the bottom bar (and the computer sidebar). Insights opens from Account, Import from Settings; each page has a back button. Order: Account = Account & Sync, Your name and icon, Appearance, Lock, Insights. Settings = Admin, My Journals, Shared Journals, Backup, Import, Install, Erase, About. | V5 PR |
+| 2026-12-04 | The journal screen filters (All, Bookmarked, Photos & videos, Places) stay on one line: on phones they drop their icons, and slide sideways if they still don't fit. | V5 PR |
 | 2026-12-04 | Backups are made and restored a piece at a time, so a big journal (lots of videos) doesn't run an iPhone out of memory and crash the page. While a backup is being made, a bar shows how far along it is ("Making your backup… 50% (209 MB of 419 MB)"). Each backup is still one .zip file, and old backups still restore. | [#78](https://github.com/lycharp/PaulRemembers/pull/78) |
 | 2026-12-04 | On iPhone and iPad, a backup takes two taps: **Download backup** makes the file, then **Save backup** opens the Share sheet, where you choose Save to Files. The daily backup bar works the same way. A plain download doesn't work in the iPhone home-screen app (the screen flashes and nothing is saved). Computers are unchanged. | [#77](https://github.com/lycharp/PaulRemembers/pull/77) |
 | 2026-11-29 | Open a photo or video in an entry (full screen) to get a button in the top left: **Download** on a computer (goes to Downloads, named like "Paul Remembers 2026-10-12 18.40.jpg"), **Save** on iPhone (opens the Share sheet; select Save Image or Save Video). Works in shared journals too, for anyone who can read. Voice recordings have no download button. | [#76](https://github.com/lycharp/PaulRemembers/pull/76) |
