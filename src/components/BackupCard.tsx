@@ -1,15 +1,16 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { accountLabel, backupFileName, buildBackup, canSaveAs, openBackup, restoreBackup, saveBackup, type OpenedBackup } from '../backup';
+import { accountLabel, backupFileName, buildBackup, canSaveAs, openBackup, restoreBackup, type BuiltBackup, type OpenedBackup, type Saved } from '../backup';
 import { addLog, canUseFolder, chooseFolder, DEFAULT_TIME, folderAccess, getDaily, getFolder, LOG_SIZE, nextSlot, setDaily, type BackupLogItem } from '../autoBackup';
 import { useCloud } from '../cloud/cloud';
 import type { Member } from '../cloud/sharing';
 import { db, getSetting, setSetting } from '../db';
 import { JournalDot } from '../journals';
 import { IosSaveTip, isIPhoneOrIPad } from './IosSaveTip';
+import { ReadyToSave, fileSize, useBackupSaver } from './SaveBackup';
 import { Dialog } from './Sharing';
 
-const size = (bytes?: number) => (bytes == null ? '' : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+const size = fileSize;
 const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const clock = (time: string) => {
   const [h, m] = time.split(':').map(Number);
@@ -32,17 +33,23 @@ export function BackupCard() {
     navigator.storage?.persisted?.().then(setPersisted);
   }, [count]);
 
-  const backup = async () => {
+  const saved = async (saved: NonNullable<Saved>, b: BuiltBackup) => {
+    await setSetting('lastBackup', Date.now());
+    await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where, note: b.sharesIncluded ? undefined : 'Sharing list not included (offline).' });
+    setBackedUp(true);
+    if (saved.where === 'file') setMsg(`Backup saved as “${saved.file}”.`);
+    else if (saved.where === 'share') setMsg('Done. If you chose Save to Files, your backup is in the Files app.');
+    else if (!isIPhoneOrIPad()) setMsg('Backup downloaded. Keep it somewhere safe, like OneDrive or iCloud Drive.');
+  };
+  const saver = useBackupSaver(saved);
+
+  // Shows "Working…" while it runs and any problem afterwards. Starts the work
+  // before any await, so the Share sheet still counts as opened by the tap.
+  const guard = (fn: () => Promise<void>) => async () => {
     setBusy(true);
     setMsg('');
     try {
-      const { saved, backup: b } = await saveBackup(() => buildBackup(), backupFileName());
-      if (!saved || !b) return; // cancelled
-      await setSetting('lastBackup', Date.now());
-      await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where, note: b.sharesIncluded ? undefined : 'Sharing list not included (offline).' });
-      setBackedUp(true);
-      if (saved.where === 'file') setMsg(`Backup saved as “${saved.file}”.`);
-      else if (!isIPhoneOrIPad()) setMsg('Backup downloaded. Keep it somewhere safe, like OneDrive or iCloud Drive.');
+      await fn();
     } catch (e) {
       const note = e instanceof Error ? e.message : String(e);
       await addLog({ at: Date.now(), kind: 'manual', ok: false, account: accountLabel(), note });
@@ -51,6 +58,8 @@ export function BackupCard() {
       setBusy(false);
     }
   };
+  const backup = guard(() => saver.start(() => buildBackup(), backupFileName()));
+  const saveReady = guard(saver.saveReady);
 
   const pick = async (f?: File) => {
     if (!f) return;
@@ -71,15 +80,16 @@ export function BackupCard() {
       <p className="muted">{cloud.user ? 'Your journal is saved on this computer and in your account online. A backup file is an extra copy you control.' : 'Your journal is saved in this browser on this computer. Download a backup now and then, so you have a copy if the browser data is ever cleared.'}</p>
       <p className="muted small">We suggest a backup at least once a week. If this device goes a week without one, the app reminds you.</p>
       <div className="row">
-        <button className="btn primary" onClick={backup} disabled={busy}>Download backup</button>
+        <button className={`btn ${saver.ready ? '' : 'primary'}`} onClick={backup} disabled={busy}>Download backup</button>
         <label className="btn">
           Restore from backup
           <input type="file" accept=".zip" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
       </div>
+      <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       {canSaveAs() && <p className="muted small">Download backup asks where to save the file. It starts in the folder you used last time.</p>}
       {isIPhoneOrIPad() && <p className="muted small">Your backups are in Apple’s <strong>Files</strong> app, not in Paul Remembers. Open Files, go to the folder you saved to (such as iCloud Drive), tap <strong>⋯</strong> at the top right of the Files app and select <strong>List</strong> to see the whole file names and dates.</p>}
-      <IosSaveTip after={backedUp} />
+      {!saver.ready && <IosSaveTip after={backedUp} />}
       {msg && <div className="notice ok small">{msg}</div>}
       <p className="muted small">
         {count ?? 0} entries · {usage}
@@ -153,7 +163,7 @@ function DailyBackup() {
           ) : (
             <p className="muted small">
               {isIPhoneOrIPad()
-                ? 'iPhone and iPad can’t save a file by themselves, so at backup time a bar asks you to tap Save. Then tap More… → Save to Files → iCloud Drive. Each file is named by the day of the week, so save it in the same folder each time and tap Replace: you’ll keep the last 7 days. (You can also delete old backups yourself in the Files app.)'
+                ? 'iPhone and iPad can’t save a file by themselves, so at backup time a bar asks you to tap Save. Then choose Save to Files → iCloud Drive. Each file is named by the day of the week, so save it in the same folder each time and tap Replace: you’ll keep the last 7 days. (You can also delete old backups yourself in the Files app.)'
                 : 'This browser can’t save into a folder by itself, so at backup time a bar asks you to tap Save. (Edge or Chrome can save into a folder for you.)'}
             </p>
           )}
@@ -216,7 +226,7 @@ function BackupLog() {
             <span>
               <strong>{when(l.at)}</strong> · {l.kind === 'daily' ? 'Daily' : 'Manual'}{l.account && <> · account {l.account}</>}
               {l.ok
-                ? <> · {l.entries} {l.entries === 1 ? 'entry' : 'entries'} · {size(l.bytes)} · {l.where === 'folder' ? <>saved in the folder “{l.folder}”</> : l.where === 'file' ? <>saved as “{l.file}”</> : <>downloaded as “{l.file}”</>}</>
+                ? <> · {l.entries} {l.entries === 1 ? 'entry' : 'entries'} · {size(l.bytes)} · {l.where === 'folder' ? <>saved in the folder “{l.folder}”</> : l.where === 'file' ? <>saved as “{l.file}”</> : l.where === 'share' ? <>sent to the Share sheet as “{l.file}”</> : <>downloaded as “{l.file}”</>}</>
                 : <> · failed</>}
               {l.note && <span className="muted small"> · {l.note}</span>}
             </span>

@@ -13,7 +13,7 @@
  *   so a bar asks the person to tap Save. On iPhone and iPad the file is named
  *   by weekday, so saving it replaces last week's and at most 7 pile up.
  */
-import { accountLabel, buildBackup, download, fileDate, type BuiltBackup } from './backup';
+import { accountLabel, buildBackup, download, fileDate, shareBackup, shareFirst, type BuiltBackup } from './backup';
 import { getSetting, setSetting } from './db';
 import { isIPhoneOrIPad } from './components/IosSaveTip';
 
@@ -33,7 +33,7 @@ export interface BackupLogItem {
   bytes?: number;
   file?: string;
   /** Saved into the backup folder, or handed to the browser to save. */
-  where?: 'folder' | 'download' | 'file';
+  where?: 'folder' | 'download' | 'file' | 'share';
   /** Which account it was made from (the part of the email before the @). */
   account?: string;
   folder?: string;
@@ -234,8 +234,17 @@ export async function saveDailyToFolder(): Promise<Waiting | undefined> {
   }
 }
 
-/** The person tapped Save on the bar. Runs inside the click, so the browser allows the download. */
-export async function saveDailyByDownload(w: Extract<Waiting, { kind: 'save' }>) {
-  download(w.backup.blob, w.name);
-  await finish({ at: Date.now(), kind: 'daily', ok: true, account: accountLabel(), entries: w.backup.entries, bytes: w.backup.blob.size, file: w.name, where: 'download', note: w.backup.sharesIncluded ? undefined : 'Sharing list not included (offline).' });
+/**
+ * The person tapped Save on the bar. Runs inside the tap, so the browser allows
+ * the download (or, on iPhone and iPad, opens the Share sheet). Returns false
+ * if they closed the Share sheet without saving.
+ */
+export async function saveDailyByDownload(w: Extract<Waiting, { kind: 'save' }>): Promise<boolean> {
+  let where: 'download' | 'share' = 'download';
+  if (shareFirst()) {
+    if (!(await shareBackup(w.backup.blob, w.name))) return false;
+    where = 'share';
+  } else download(w.backup.blob, w.name);
+  await finish({ at: Date.now(), kind: 'daily', ok: true, account: accountLabel(), entries: w.backup.entries, bytes: w.backup.blob.size, file: w.name, where, note: w.backup.sharesIncluded ? undefined : 'Sharing list not included (offline).' });
+  return true;
 }

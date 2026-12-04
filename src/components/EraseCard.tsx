@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { accountLabel, backupFileName, buildBackup, saveBackup } from '../backup';
+import { accountLabel, backupFileName, buildBackup } from '../backup';
 import { addLog } from '../autoBackup';
 import { IosSaveTip } from './IosSaveTip';
+import { ReadyToSave, useBackupSaver } from './SaveBackup';
 import { eraseJournalsLocal, signOut, syncSoon, useCloud } from '../cloud/cloud';
 import { resetSync } from '../cloud/sync';
 import { clearShares } from '../cloud/sharing';
@@ -100,20 +101,23 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
   const what = all ? (action === 'delete' && skipped.length ? 'all your own journals' : 'all journals') : `"${journals[0]?.name}"`;
   const n = `${entries} ${entries === 1 ? 'entry' : 'entries'}`;
 
-  const backup = async () => {
+  const saver = useBackupSaver(async (saved, b) => {
+    await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
+    if (all) await setSetting('lastBackup', Date.now());
+    setBackedUp(true);
+  });
+  const guard = (fn: () => Promise<void>) => async () => {
     setBusy(true);
     try {
-      const { saved, backup: b } = await saveBackup(() => buildBackup(all ? undefined : journals.map((j) => j.id)), backupFileName(all ? undefined : journals[0].name));
-      if (!saved || !b) return; // cancelled
-      await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
-      if (all) await setSetting('lastBackup', Date.now());
-      setBackedUp(true);
+      await fn();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  const backup = guard(() => saver.start(() => buildBackup(all ? undefined : journals.map((j) => j.id)), backupFileName(all ? undefined : journals[0].name)));
+  const saveReady = guard(saver.saveReady);
 
   const go = async () => {
     setBusy(true);
@@ -169,7 +173,8 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
       <div className="row">
         <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
       </div>
-      <IosSaveTip after={backedUp} />
+      {!saver.ready && <IosSaveTip after={backedUp} />}
+      <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       <p className="muted small"><strong>Step 2:</strong> {action === 'delete' ? 'delete' : 'erase'} when you are ready.</p>
       <div className="row">
         <button className="btn danger" disabled={busy} onClick={go}>
