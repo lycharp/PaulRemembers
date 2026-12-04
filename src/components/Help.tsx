@@ -18,11 +18,11 @@ const TOPICS: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: 'How do I find an old entry?',
-    a: <>On the <strong>Journal</strong> page, type in the search box at the top, or use the filters (photos, bookmarks and so on). The <strong>Calendar</strong> shows which days you wrote on, and <strong>Insights</strong> shows "On this day" memories from past years.</>,
+    a: <>On the <strong>Journal</strong> page, type in the search box at the top, or use the filters (photos, bookmarks and so on). The <strong>Calendar</strong> shows which days you wrote on, and <strong>Account → Insights</strong> shows "On this day" memories from past years.</>,
   },
   {
     q: 'How do I bring in my entries from Apple Journal?',
-    a: <>On your iPhone, open Journal, tap ⋯ → Settings → Export Journal, and save it to iCloud Drive so you can get it on this computer. Then open <strong>Import</strong> here and drop the .zip file in. The Import page has step-by-step instructions too. Entries you already have are skipped, so importing twice is safe.</>,
+    a: <>On your iPhone, open Journal, tap ⋯ → Settings → Export Journal, and save it to iCloud Drive so you can get it on this computer. Then go to <strong>Settings → Import</strong> here and drop the .zip file in. The Import page has step-by-step instructions too. Entries you already have are skipped, so importing twice is safe.</>,
   },
   {
     q: 'My iPhone videos will not play.',
@@ -38,7 +38,7 @@ const TOPICS: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: 'How do I share?',
-    a: <>To share one entry, open it and click the <strong>Share</strong> button (the box with an arrow) to get a private link. To share a whole journal, go to <strong>Settings → Share a journal</strong> and type the other person's email, choose <strong>Can read</strong> or <strong>Can edit</strong>, and click <strong>Share</strong>. The app emails them an invite straight away, from invites@poquitoware.com. You get a copy in your own email, and if they reply, it comes to you. To send it again later, click <strong>Send invite</strong> next to their name. If an invite can't be sent, a box offers to open it in Gmail, Outlook.com, Yahoo Mail or your email app for you to send, or to copy it. To change what someone can do, change <strong>Can read / Can edit</strong> next to their name; there's no need to remove them first. They sign in with that same email address and the journal shows up. You can share only with people who already use Paul Remembers. For someone new, press <strong>Ask Paul to invite them</strong>: their name shows <strong>Waiting for Paul</strong>, and once he approves, the journal is shared with them (or it shows <strong>Declined</strong>). You need to be signed in for both.</>,
+    a: <>To share one entry, open it and click the <strong>Share</strong> button (the box with an arrow) to get a private link. To share a whole journal, go to <strong>Settings → My Journals</strong> and click <strong>Share a journal</strong> at the bottom (or <strong>Share</strong> next to the journal). Pick the journal, type the other person's email, choose <strong>Can read</strong> or <strong>Can edit</strong>, and click <strong>Send invite</strong>. The app emails them an invite straight away, from invites@poquitoware.com. You get a copy in your own email, and if they reply, it comes to you. The people you share with are listed right under the journal. Each shows <strong>Not opened yet</strong> until they first open the journal, then <strong>Opened</strong>. To send the invite again, click <strong>Send again</strong> next to their name. If an invite can't be sent, a box offers to open it in Gmail, Outlook.com, Yahoo Mail or your email app for you to send, or to copy it. To change what someone can do, change <strong>Can read / Can edit</strong> next to their name; there's no need to remove them first. <strong>Remove</strong> stops sharing with them. They sign in with that same email address and the journal shows up. You can share only with people who already use Paul Remembers. For someone new, press <strong>Ask Paul to invite them</strong>: their name shows <strong>Waiting for Paul</strong>, and once he approves, the journal is shared with them (or it shows <strong>Declined</strong>). Journals other people share with you are listed in <strong>Settings → Shared Journals</strong>, where <strong>Leave</strong> removes one from your journals. You need to be signed in for all of this.</>,
   },
   {
     q: 'How do I react to an entry?',
@@ -50,7 +50,7 @@ const TOPICS: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: 'What are the little icons on entries?',
-    a: <>In a shared journal, each entry shows the icon of everyone who wrote or changed it, in the order they joined in: whoever wrote it first, then each new person who edited it. Hover over an icon (or tap it on a phone) to see the name. Pick your own name and icon in <strong>Settings → Your name and icon</strong>. Your private journals don't show icons.</>,
+    a: <>In a shared journal, each entry shows the icon of everyone who wrote or changed it, in the order they joined in: whoever wrote it first, then each new person who edited it. Hover over an icon (or tap it on a phone) to see the name. Pick your own name and icon in <strong>Account → Your name and icon</strong>. Your private journals don't show icons.</>,
   },
   {
     q: 'How do I keep a backup?',
@@ -66,7 +66,7 @@ const TOPICS: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: 'Can I lock the journal?',
-    a: <>Yes. In <strong>Settings → Lock</strong>, set a passcode. Paul Remembers then asks for it each time it opens on that device. It covers all your journals, and it’s set separately on each device. People you share a journal with never need it.</>,
+    a: <>Yes. In <strong>Account → Lock</strong>, set a passcode. Paul Remembers then asks for it each time it opens on that device. It covers all your journals, and it’s set separately on each device. People you share a journal with never need it.</>,
   },
   {
     q: 'How do I install it like a normal app (Windows, Mac, iPhone or Android)?',

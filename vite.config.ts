@@ -12,6 +12,12 @@ const BUILD_ID = new Date().toISOString();
 function appVersion(): string {
   const git = (args: string) => execSync(`git log ${args}`, { encoding: 'utf8' }).trim();
   try {
+    // Version 5.0 is the merge that reorganized Settings and Account (the first one with src/components/MyJournals.tsx).
+    const v5 = git('--merges --first-parent --grep="^Merge pull request #" --format=%H -- src/components/MyJournals.tsx').split('\n').filter(Boolean).pop();
+    if (v5) {
+      const after = git(`--merges --first-parent --grep="^Merge pull request #" --format=%h ${v5}..HEAD`);
+      return `5.${after ? after.split('\n').length : 0}`;
+    }
     // Version 4.0 is the merge that brought in invite emails sent by the app (supabase/functions/send-invite).
     const v4 = git('--merges --first-parent --grep="^Merge pull request #" --format=%H -- supabase/functions/send-invite').split('\n').filter(Boolean).pop();
     if (v4) {

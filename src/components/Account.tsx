@@ -4,26 +4,47 @@ import { SUPABASE_KEY, SUPABASE_URL } from '../cloud/config';
 import { appUrl, keepSignedIn, NOT_INVITED_SIGNUP, replaceOtherAccount, setKeepSignedIn, setRecovering, signOut, supabase, syncNow, useCloud } from '../cloud/cloud';
 import { go } from '../util';
 import { ProfileCard } from './People';
+import { AppearanceCard, LinkCard, LockCard } from './Settings';
 
-/** #/account: sign in, create an account, reset a password, or see sync status. */
-export function Account() {
+/**
+ * #/account: sign in, create an account, reset a password, or see sync status,
+ * plus the things that are yours on this device: Appearance and Lock (V5).
+ * Appearance and Lock show even when signed out, so they can always be reached.
+ */
+export function Account({ onLock }: { onLock: () => void }) {
   const cloud = useCloud();
+  const device = (
+    <>
+      <AppearanceCard />
+      <LockCard onLock={onLock} />
+      <LinkCard href="#/insights" icon="insights" title="Insights" text={'Your writing streaks, "On this day" memories from past years, and the places you have been.'} />
+    </>
+  );
   if (!cloud.configured) {
     return (
       <div className="settings">
         <h1>Account</h1>
         <p className="muted">Sign-in is not set up for this copy of the journal yet. Everything still works and is saved on this computer.</p>
+        {device}
       </div>
     );
   }
   if (!cloud.ready) return <p className="muted center">Loading…</p>;
   if (cloud.recovering && cloud.user) return <NewPassword />;
-  if (!cloud.user) return <SignIn />;
+  if (!cloud.user) {
+    return (
+      <>
+        <SignIn />
+        <div className="settings">{device}</div>
+      </>
+    );
+  }
   return (
     <div className="settings">
       <h1>Account</h1>
       <AccountCard />
       <ProfileCard />
+      {device}
     </div>
   );
 }
@@ -35,7 +56,7 @@ export function AccountCard() {
   if (!cloud.user) {
     return (
       <section className="card pad">
-        <h3>Account & sync</h3>
+        <h3>Account & Sync</h3>
         <p className="muted">Sign in to keep your journal safe online, see it on your phone and other computers, and share entries or whole journals.</p>
         <button className="btn primary" onClick={() => go('/account')}>Sign in</button>
       </section>
@@ -43,7 +64,7 @@ export function AccountCard() {
   }
   return (
     <section className="card pad">
-      <h3>Account & sync</h3>
+      <h3>Account & Sync</h3>
       <p>Signed in as <strong>{cloud.user.email}</strong></p>
       {cloud.otherAccount ? (
         <div className="notice error">

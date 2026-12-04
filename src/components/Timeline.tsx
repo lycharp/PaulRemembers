@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { noteOpened } from '../cloud/sharing';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Entry } from '../db';
 import { JournalMark, JournalName, JournalSelect, useCanWriteHere, SharedSign, useJournalLabel, useSharedLine, SharedWithLine, useCurrentJournal, useEntries, useIsBookmarked, useJournals } from '../journals';
@@ -85,6 +86,10 @@ export function Timeline() {
   const isBookmarked = useIsBookmarked();
   const sharedLine = useSharedLine();
   const currentJournal = current === 'all' ? (journals?.length === 1 ? journals[0] : undefined) : journals?.find((j) => j.id === current);
+  // Someone viewing a journal shared with them: the owner sees "Opened".
+  useEffect(() => {
+    if (cloud.user) void noteOpened(currentJournal).catch(() => {});
+  }, [currentJournal?.id, cloud.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const title = current === 'all' ? (journals && journals.length > 1 ? 'All journals' : journals?.[0]?.name) : journals?.find((j) => j.id === current)?.name;
 
   const shown = useMemo(() => {
@@ -190,7 +195,7 @@ export function Timeline() {
       </div>
       <div className="toolbar">
         <input className="search" type="search" placeholder="Search entries" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="chips">
+        <div className="chips filter-chips">
           {(['all', 'bookmarked', 'media', 'places'] as const).map((f) => (
             <button key={f} className={`chip ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>
               {{ all: <>All</>, bookmarked: <><Icon name="bookmark" className="inline-icon" /> Bookmarked</>, media: <><Icon name="photo" className="inline-icon" /> Photos &amp; videos</>, places: <><Icon name="pin" className="inline-icon" /> Places</> }[f]}

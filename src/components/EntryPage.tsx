@@ -17,6 +17,7 @@ import { EntryComments } from './Comments';
 import { Loading } from './Loading';
 import { askSure } from './Confirm';
 import { cloudUser } from '../cloud/cloud';
+import { noteOpened } from '../cloud/sharing';
 
 async function fileToMedia(file: File, entryId: string, onShrink?: (fraction: number) => void): Promise<Media> {
   // Copy the bytes now. Safari (iPhone/iPad) stores a picked file as a link to
@@ -63,6 +64,11 @@ export function EntryPage({ id }: { id?: string }) {
     const journalId = stored?.journalId;
     if (!journalId) return undefined;
     return (await db.journals.get(journalId))?.role === 'viewer';
+  }, [stored?.journalId]);
+  // Opening an entry in a journal shared with you counts as opening that journal (the owner sees "Opened").
+  useEffect(() => {
+    const id = stored?.journalId;
+    if (id && cloudUser()) void db.journals.get(id).then(noteOpened).catch(() => {});
   }, [stored?.journalId]);
 
   const [current, , currentLoaded] = useCurrentJournal();

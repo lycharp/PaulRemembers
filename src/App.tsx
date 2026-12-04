@@ -24,12 +24,15 @@ import { go, sha256, useRoute } from './util';
 const NAV = [
   { path: '/', label: 'Journal', icon: 'journal' },
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
-  { path: '/insights', label: 'Insights', icon: 'insights' },
-  { path: '/import', label: 'Import', icon: 'import' },
   { path: '/settings', label: 'Settings', icon: 'settings' },
   { path: '/help', label: 'Help', icon: 'help' },
   { path: '/admin', label: 'Admin', icon: 'shield' },
 ] satisfies { path: string; label: string; icon: IconName }[];
+
+/** V5: Insights and Import aren't in the bottom bar any more, so they get a way back. */
+function BackTo({ href, label }: { href: string; label: string }) {
+  return <a className="btn ghost small back-to" href={href}>‹ {label}</a>;
+}
 
 const safeDecode = (s: string) => {
   try {
@@ -107,15 +110,16 @@ export function App() {
   if (route === '/new') page = <EntryPage key="new" />;
   else if (entryId) page = <EntryPage key={entryId} id={entryId} />;
   else if (route === '/calendar') page = <CalendarView />;
-  else if (route === '/insights') page = <Insights />;
-  else if (route === '/import') page = <ImportPage />;
-  else if (route === '/account') page = <Account />;
+  else if (route === '/insights') page = <><BackTo href="#/account" label="Account" /><Insights /></>;
+  else if (route === '/import') page = <><BackTo href="#/settings" label="Settings" /><ImportPage /></>;
+  else if (route === '/account') page = <Account onLock={() => setLocked(true)} />;
   else if (route === '/help') page = <Help />;
   else if (route === '/admin') page = <AdminPage />;
-  else if (route === '/settings') page = <Settings onLock={() => setLocked(true)} />;
+  else if (route === '/settings') page = <Settings />;
   else page = <Timeline />;
 
-  const active = entryId || route === '/new' ? '/' : route;
+  // V5: Insights opens from Account, and Import from Settings.
+  const active = entryId || route === '/new' ? '/' : route === '/import' ? '/settings' : route;
   return (
     <div className="app">
       <aside className="sidebar">
@@ -137,7 +141,7 @@ export function App() {
         <PoquitoBadge className="sidebar-badge" />
         <SidebarResize />
         {cloud.configured && (
-          <a className={`account-link ${route === '/account' ? 'on' : ''}`} href="#/account" data-tour="account">
+          <a className={`account-link ${route === '/account' || route === '/insights' ? 'on' : ''}`} href="#/account" data-tour="account">
             <span className={`nav-icon ${cloud.error ? 'has-problem' : ''}`} title={cloud.error ? 'Sync problem' : undefined}>
               <Icon name={cloud.user && cloud.syncing ? 'sync' : 'account'} className={cloud.user && cloud.syncing ? 'spin' : ''} />
             </span>

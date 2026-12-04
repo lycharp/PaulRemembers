@@ -64,12 +64,53 @@ export async function loadSharedEntry(token: string): Promise<{ entry: Entry; me
 export interface Member {
   email: string;
   role: Exclude<Role, 'owner'>;
+  /**
+   * When they first opened the journal: a time, null for "not opened yet", or
+   * left out when Supabase doesn't track it yet (setup.sql not run since V5).
+   */
+  opened_at?: string | null;
 }
 
 export async function listMembers(journalId: string): Promise<Member[]> {
-  const { data, error } = await supabase().from('journal_members').select('email, role').eq('journal_id', journalId).order('added_at');
+  const ask = (cols: string) => supabase().from('journal_members').select(cols).eq('journal_id', journalId).order('added_at');
+  let { data, error } = await ask('email, role, opened_at');
+  // Before setup.sql has the "opened" column: list them without it.
+  if (error && /opened_at/.test(error.message)) ({ data, error } = await ask('email, role'));
   if (error) throw error;
-  return (data ?? []) as Member[];
+  return (data ?? []) as unknown as Member[];
+}
+
+const OPENED_KEY = 'pr.openedShared';
+/**
+ * Tell the owner you've opened a journal they shared with you (they see
+ * "Opened"). Once per journal on each device; quietly does nothing if
+ * Supabase isn't set up for it yet.
+ */
+export async function noteOpened(journal?: { id: string; role?: Role }) {
+  if (!journal || !journal.role || journal.role === 'owner') return;
+  let done: string[] = [];
+  try {
+    done = JSON.parse(localStorage.getItem(OPENED_KEY) ?? '[]');
+  } catch { /* start afresh */ }
+  if (done.includes(journal.id)) return;
+  const { error } = await supabase().rpc('mark_journal_opened', { j: journal.id });
+  if (error) return;
+  try {
+    localStorage.setItem(OPENED_KEY, JSON.stringify([...done, journal.id]));
+  } catch { /* storage blocked: asks again next time, which is harmless */ }
+}
+
+/** Leave a journal someone shared with you. It disappears from this and your other devices when they sync. */
+export async function leaveJournal(journalId: string, myEmail: string) {
+  const { data, error } = await supabase().from('journal_members').delete()
+    .eq('journal_id', journalId).ilike('email', myEmail.replace(/[\\%_]/g, (c) => '\\' + c)).select('email');
+  if (error) throw error;
+  if (!data?.length) throw new Error("Couldn't leave this journal just now. Check your internet connection and try again. If it keeps happening, tell Paul.");
+  try {
+    const done: string[] = JSON.parse(localStorage.getItem(OPENED_KEY) ?? '[]');
+    localStorage.setItem(OPENED_KEY, JSON.stringify(done.filter((id) => id !== journalId)));
+  } catch { /* nothing to tidy */ }
+  await syncNow();
 }
 
 export async function addMember(journalId: string, email: string, role: Member['role']) {

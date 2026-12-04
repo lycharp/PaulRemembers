@@ -161,6 +161,16 @@ input, textarea { font: inherit; color: inherit; }
   width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface);
 }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Journal screen filters (V5): always one line. On phones the buttons are tighter and
+   drop their icons; if they still don't fit (big text), the row slides sideways. */
+.filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chips .chip { flex: none; white-space: nowrap; }
+@media (max-width: 760px) {
+  .filter-chips { gap: 4px; }
+  .filter-chips .chip { padding: 5px 9px; }
+  .filter-chips .chip .inline-icon { display: none; }
+}
 .chip {
   border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 5px 12px;
   border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.85rem;
@@ -418,7 +428,24 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .card-journal { display: inline-flex; align-items: center; gap: 5px; }
 .card-journal::before { content: '·'; margin-right: 1px; }
 .journal-manage { list-style: none; padding: 0; margin: 0 0 12px; }
-.journal-manage li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.journal-manage li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+/* V5 My Journals: name line, then its buttons, then who it's shared with. */
+.jm-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.jm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 34px; }
+.journal-shares { margin: 4px 0 0 34px; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); }
+.journal-shares ul { margin: 0; }
+.journal-shares li { padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; flex-direction: row; }
+.journal-shares li:last-child { border-bottom: 0; }
+.journal-shares .small-select { padding: 4px 8px; font-size: 0.85rem; width: auto; }
+@media (max-width: 760px) {
+  .journal-shares { margin-left: 0; padding: 6px 10px; }
+  .jm-actions { padding-left: 0; }
+}
+.link-card-icon { width: 24px; height: 24px; color: var(--accent); flex: none; }
+.back-to { display: inline-flex; margin-bottom: 8px; font-weight: 600; text-decoration: none; }
+.share-form { display: flex; flex-direction: column; gap: 10px; }
+.share-form label { display: flex; flex-direction: column; gap: 4px; }
+.pill.ok { background: var(--ok); color: var(--ok-text); }
 .jm-name { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .color-btn { border: 0; background: transparent; padding: 6px; cursor: pointer; border-radius: 50%; }
 .color-btn .journal-dot { width: 16px; height: 16px; }
@@ -456,7 +483,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .journal-members { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
 .journal-members h4 { margin: 0 0 6px; }
 .journal-members .small-select { padding: 4px 8px; font-size: 0.85rem; width: auto; }
-@media (max-width: 760px) { .journal-members .small-select { font-size: 16px; } }
+@media (max-width: 760px) { .journal-members .small-select, .journal-shares .small-select { font-size: 16px; } }
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .dialog { width: min(480px, 100%); display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .dialog h3 { margin: 0; }
@@ -715,7 +742,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
   .count-dot.phone-only { display: inline-block; }
   .sidebar nav a.nav-admin { display: none; }
   .admin .stats { grid-template-columns: 1fr 1fr; }
-  .admin-list li.row > .grow, .admin .request > .grow, .journal-members li.row > .grow { flex-basis: 100%; }
+  .admin-list li.row > .grow, .admin .request > .grow, .journal-members li.row > .grow, .journal-shares li.row > .grow { flex-basis: 100%; }
 }
 
 /* Shared journals: grouped, with a "shared" sign; phone journal list and sticky header */
