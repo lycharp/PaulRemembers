@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { saveBackup, shareBackup, shareFirst, type BuiltBackup, type Saved } from '../backup';
+import type { Progress } from '../zipfile';
 
 export const fileSize = (bytes?: number) => (bytes == null ? '' : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 
@@ -12,15 +13,24 @@ type Ready = { backup: BuiltBackup; name: string };
  */
 export function useBackupSaver(onSaved: (saved: NonNullable<Saved>, backup: BuiltBackup) => Promise<void>) {
   const [ready, setReady] = useState<Ready | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   /** The Download backup tap. */
-  const start = async (make: () => Promise<BuiltBackup>, name: string) => {
+  const start = async (make: (onProgress: Progress) => Promise<BuiltBackup>, name: string) => {
     setReady(null);
+    const build = async () => {
+      setProgress({ done: 0, total: 0 });
+      try {
+        return await make((done, total) => setProgress({ done, total }));
+      } finally {
+        setProgress(null);
+      }
+    };
     if (shareFirst()) {
-      setReady({ backup: await make(), name });
+      setReady({ backup: await build(), name });
       return;
     }
-    const { saved, backup } = await saveBackup(make, name);
+    const { saved, backup } = await saveBackup(build, name);
     if (saved && backup) await onSaved(saved, backup);
   };
 
@@ -32,7 +42,21 @@ export function useBackupSaver(onSaved: (saved: NonNullable<Saved>, backup: Buil
     await onSaved({ where: 'share', file: ready.name }, ready.backup);
   };
 
-  return { ready, start, saveReady };
+  return { ready, progress, start, saveReady };
+}
+
+/** "Making your backup… 40%" with a bar, while the backup is being made. */
+export function BackupProgress({ progress }: { progress: { done: number; total: number } | null }) {
+  if (!progress) return null;
+  const pct = progress.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+  return (
+    <div className="sync-progress" style={{ marginTop: 12 }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+      <div className="sync-progress-bar"><div style={{ width: `${pct}%` }} /></div>
+      <span className="muted small">
+        Making your backup… {pct}%{progress.total ? ` (${fileSize(progress.done)} of ${fileSize(progress.total)})` : ''}. Keep this screen open until it’s ready.
+      </span>
+    </div>
+  );
 }
 
 /** iPhone and iPad: the backup is made, now tap Save backup. */

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { accountLabel, backupFileName, buildBackup } from '../backup';
 import { addLog } from '../autoBackup';
 import { IosSaveTip } from './IosSaveTip';
-import { ReadyToSave, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, useBackupSaver } from './SaveBackup';
 import { eraseJournalsLocal, signOut, syncSoon, useCloud } from '../cloud/cloud';
 import { resetSync } from '../cloud/sync';
 import { clearShares } from '../cloud/sharing';
@@ -116,7 +116,7 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
       setBusy(false);
     }
   };
-  const backup = guard(() => saver.start(() => buildBackup(all ? undefined : journals.map((j) => j.id)), backupFileName(all ? undefined : journals[0].name)));
+  const backup = guard(() => saver.start((p) => buildBackup(all ? undefined : journals.map((j) => j.id), p), backupFileName(all ? undefined : journals[0].name)));
   const saveReady = guard(saver.saveReady);
 
   const go = async () => {
@@ -174,6 +174,7 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
         <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
       </div>
       {!saver.ready && <IosSaveTip after={backedUp} />}
+      <BackupProgress progress={saver.progress} />
       <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       <p className="muted small"><strong>Step 2:</strong> {action === 'delete' ? 'delete' : 'erase'} when you are ready.</p>
       <div className="row">

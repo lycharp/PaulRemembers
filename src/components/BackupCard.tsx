@@ -7,7 +7,7 @@ import type { Member } from '../cloud/sharing';
 import { db, getSetting, setSetting } from '../db';
 import { JournalDot } from '../journals';
 import { IosSaveTip, isIPhoneOrIPad } from './IosSaveTip';
-import { ReadyToSave, fileSize, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, fileSize, useBackupSaver } from './SaveBackup';
 import { Dialog } from './Sharing';
 
 const size = fileSize;
@@ -58,7 +58,7 @@ export function BackupCard() {
       setBusy(false);
     }
   };
-  const backup = guard(() => saver.start(() => buildBackup(), backupFileName()));
+  const backup = guard(() => saver.start((p) => buildBackup(undefined, p), backupFileName()));
   const saveReady = guard(saver.saveReady);
 
   const pick = async (f?: File) => {
@@ -86,6 +86,7 @@ export function BackupCard() {
           <input type="file" accept=".zip" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
       </div>
+      <BackupProgress progress={saver.progress} />
       <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       {canSaveAs() && <p className="muted small">Download backup asks where to save the file. It starts in the folder you used last time.</p>}
       {isIPhoneOrIPad() && <p className="muted small">Your backups are in Apple’s <strong>Files</strong> app, not in Paul Remembers. Open Files, go to the folder you saved to (such as iCloud Drive), tap <strong>⋯</strong> at the top right of the Files app and select <strong>List</strong> to see the whole file names and dates.</p>}

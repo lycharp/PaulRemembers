@@ -4,6 +4,7 @@ import { cloudUser, syncNow } from './cloud/cloud';
 import { clearShares, membersOf, setMembers, type Member } from './cloud/sharing';
 import { sdb } from './cloud/sync';
 import { isIPhoneOrIPad } from './components/IosSaveTip';
+import { makeZip, openZip, type Progress, type ZipReader } from './zipfile';
 
 /**
  * Everything lives in this browser's storage, so a backup file is the way to
@@ -33,8 +34,7 @@ export interface BuiltBackup {
 }
 
 /** A backup of every journal, or of just the given ones. */
-export async function buildBackup(journalIds?: string[]): Promise<BuiltBackup> {
-  const zip = new JSZip();
+export async function buildBackup(journalIds?: string[], onProgress?: Progress): Promise<BuiltBackup> {
   const only = journalIds && new Set(journalIds);
   // Journals other people shared with you are left out: they are safe in their
   // owner's account, restore can't bring them back, and it keeps their entries out of your file.
@@ -54,9 +54,9 @@ export async function buildBackup(journalIds?: string[]): Promise<BuiltBackup> {
     }
   }
   const data: BackupData = { version: 3, exportedAt: Date.now(), journals, entries, media: mediaMeta, shares };
-  zip.file('journal.json', JSON.stringify(data, null, 2));
-  media.forEach((m, i) => zip.file(mediaMeta[i].file, m.blob));
-  return { blob: await zip.generateAsync({ type: 'blob' }), entries: entries.length, sharesIncluded };
+  // Photos and videos are copied in one at a time, so a big journal doesn't run an iPhone out of memory.
+  const files = [{ name: 'journal.json', data: new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }) }, ...media.map((m, i) => ({ name: mediaMeta[i].file, data: m.blob }))];
+  return { blob: await makeZip(files, onProgress), entries: entries.length, sharesIncluded };
 }
 
 export async function exportBackup(journalIds?: string[]): Promise<Blob> {
@@ -84,7 +84,7 @@ export interface BackupJournal {
 }
 
 export interface OpenedBackup {
-  zip: JSZip;
+  zip: ZipReader;
   data: BackupData;
   journals: BackupJournal[];
   exportedAt?: number;
@@ -92,17 +92,41 @@ export interface OpenedBackup {
   hasShares: boolean;
 }
 
-/** Read a backup file and list what is in it, without changing anything. */
-export async function openBackup(file: Blob): Promise<OpenedBackup> {
+/**
+ * Open a backup without loading it into memory (photos and videos are read
+ * one at a time when restoring). Falls back to JSZip, which loads it all,
+ * for a .zip the small reader doesn't understand.
+ */
+async function readerFor(file: Blob): Promise<ZipReader> {
+  try {
+    return await openZip(file);
+  } catch {
+    /* try JSZip below */
+  }
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(file);
   } catch {
     throw new Error('This file is not a journal backup (it could not be opened as a .zip).');
   }
-  const json = zip.file('journal.json');
-  if (!json) throw new Error('This is not a journal backup file (journal.json is missing).');
-  const data = JSON.parse(await json.async('string')) as BackupData;
+  const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+  return {
+    names,
+    has: (n) => !!zip.file(n),
+    blob: async (n, type = '') => {
+      const f = zip.file(n);
+      return f ? new Blob([await f.async('blob')], { type }) : null;
+    },
+    text: async (n) => zip.file(n)?.async('string') ?? null,
+  };
+}
+
+/** Read a backup file and list what is in it, without changing anything. */
+export async function openBackup(file: Blob): Promise<OpenedBackup> {
+  const zip = await readerFor(file);
+  const text = await zip.text('journal.json').catch(() => null);
+  if (text == null) throw new Error('This is not a journal backup file (journal.json is missing).');
+  const data = JSON.parse(text) as BackupData;
   data.entries ??= [];
   data.media ??= [];
   const local = new Set(await db.journals.toCollection().primaryKeys());
@@ -171,8 +195,8 @@ export async function restoreBackup(b: OpenedBackup, journalIds: string[], share
   const media: Media[] = [];
   for (const { type, file: path, ...m } of data.media) {
     if (!freshIds.has(m.entryId)) continue;
-    const f = zip.file(path);
-    if (f) media.push({ ...m, blob: new Blob([await f.async('blob')], { type }) });
+    const blob = await zip.blob(path, type);
+    if (blob) media.push({ ...m, blob });
   }
   await db.transaction('rw', db.journals, db.entries, db.media, async () => {
     await db.journals.bulkPut(newJournals);

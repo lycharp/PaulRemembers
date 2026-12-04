@@ -7,7 +7,7 @@ import { usePeople } from '../cloud/people';
 import { db, deleteJournal, deleteJournalsAndEntries, isSystemJournal, orphansJournal, ORPHANS_NAME, type Journal } from '../db';
 import { Dialog } from './Sharing';
 import { IosSaveTip } from './IosSaveTip';
-import { ReadyToSave, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, useBackupSaver } from './SaveBackup';
 
 type Choice = 'move' | 'orphans' | 'delete';
 
@@ -57,7 +57,7 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
       setBusy(false);
     }
   };
-  const backup = guard(() => saver.start(() => buildBackup([journal.id]), backupFileName(journal.name)));
+  const backup = guard(() => saver.start((p) => buildBackup([journal.id], p), backupFileName(journal.name)));
   const saveReady = guard(saver.saveReady);
 
   const go = async () => {
@@ -136,6 +136,7 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
             <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
           </div>
           {!saver.ready && <IosSaveTip after={backedUp} />}
+          <BackupProgress progress={saver.progress} />
           <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
           <p className="muted small"><strong>Step 2:</strong> delete when you are ready.</p>
         </>
