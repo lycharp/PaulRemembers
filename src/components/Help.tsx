@@ -6,7 +6,7 @@ import { goAndStartTour } from './Tour';
 const TOPICS: { q: string; a: React.ReactNode }[] = [
   {
     q: 'How do I write a new entry?',
-    a: <>Click <strong>＋ New entry</strong> (or press Ctrl+N). Give it a title, write, and click <strong>Save</strong> (it stays at the bottom of the screen, and shows once there's a title). You can add photos and videos (or paste a photo you copied: press Ctrl+V, or use the paste button), record your voice, set a place (the arrow button fills in where you are) and pick a mood. Hold the pointer over a button to see what it does. If you leave without saving, the app asks first.</>,
+    a: <>Click <strong>＋ New entry</strong> (or press Ctrl+N). Give it a title, write, and click <strong>Save</strong> (it stays at the bottom of the screen, and shows once there's a title; it lights up once you've typed or changed something, to remind you to save). You can add photos and videos (or paste a photo you copied: press Ctrl+V, or use the paste button), record your voice, set a place (the arrow button fills in where you are) and pick a mood. Hold the pointer over a button to see what it does. If you leave without saving, the app asks first.</>,
   },
   {
     q: 'How do I change or delete an entry?',

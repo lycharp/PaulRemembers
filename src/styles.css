@@ -895,3 +895,15 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .lightbox-save:hover { background: rgba(255, 255, 255, 0.22); }
 .lightbox-save .icon { width: 22px; height: 22px; }
 @supports (top: env(safe-area-inset-top)) { .lightbox-save, .lightbox-close { top: calc(16px + env(safe-area-inset-top)); } }
+
+/* Save in the editor: grey until you change something, then it lights up so you know to press it.
+   (It still works while grey.) */
+.entry-edit .btn.save-btn { transition: background 0.2s, color 0.2s, box-shadow 0.2s, border-color 0.2s; }
+.entry-edit .edit-bar .btn.save-btn.quiet { background: var(--surface-2); border-color: var(--line); color: var(--muted); font-weight: 500; }
+.entry-edit .edit-bar .btn.save-btn.lit {
+  background: var(--accent); border-color: #fff; color: var(--accent-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 18px var(--accent);
+}
+/* iPhone: Save sits on the purple bar at the top, so lit = white with a glow. */
+.entry-edit > .edit-actions .btn.save-btn.quiet { background: var(--surface); border-color: var(--surface); color: var(--muted); opacity: 0.75; }
+.entry-edit > .edit-actions .btn.save-btn.lit { background: #fff; border-color: #fff; color: #2a1a66; box-shadow: 0 0 14px rgba(255, 255, 255, 0.7); }
