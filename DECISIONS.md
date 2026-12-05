@@ -27,6 +27,7 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-04 | In the entry editor, **Save** is grey until you type or change something (title, writing, photo, mood, place, date or journal), then lights up: bright purple with a glow on a computer, white with a glow on the purple bar on iPhone. Same in dark and light mode. Save still works while grey. | [#80](https://github.com/lycharp/PaulRemembers/pull/80) |
 | 2026-12-04 | Version 5.0: Account holds Account & Sync, Your name and icon, Appearance and Lock (Appearance and Lock also show when signed out). Settings holds My Journals, Shared Journals, Backup, Install, Erase and About. | [#79](https://github.com/lycharp/PaulRemembers/pull/79) |
 | 2026-12-04 | My Journals lists the people each journal is shared with right under it (Can read / Can edit, Send again, Remove). New shares use a "Share a journal" button at the bottom, or "Share" next to a journal: pick the journal, type the email, choose Can read or Can edit, Send invite. | [#79](https://github.com/lycharp/PaulRemembers/pull/79) |
 | 2026-12-04 | Shares show "Not opened yet" or "Opened" (when the person first opens the journal). Paul asked about a real Accept step and decided to skip it for now: it adds one more thing for friends to miss. Needs setup.sql. | [#79](https://github.com/lycharp/PaulRemembers/pull/79) |

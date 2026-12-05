@@ -276,7 +276,7 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
   // Ask before leaving with unsaved writing (a new entry with something in it, or edits).
   const initial = useRef(JSON.stringify(draft));
   const empty = !draft.title.trim() && !draft.body.trim() && draft.mediaIds.length === 0;
-  // Save only shows once the entry has a title.
+  // Save only shows once the entry has a title. Save is grey until something changes (dirty), then it lights up.
   const hasTitle = !!draft.title.trim();
   const dirty = isNew ? !empty : JSON.stringify(draft) !== initial.current || removed.length > 0 || Object.keys(transcripts).length > 0;
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
@@ -384,7 +384,7 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
         <div className="row nowrap">
           {/* On a computer, Cancel and Save are in the bar at the bottom of the window; on a phone Delete is at the end of the entry. */}
           {!isNew && <button className="btn delete-btn computer-only" onClick={remove}>Delete</button>}
-          <button className="btn primary phone-only" onClick={() => save()} disabled={!!busy || !!recorder || transcribing > 0}>Save</button>
+          <button className={`btn primary phone-only save-btn ${dirty ? 'lit' : 'quiet'}`} onClick={() => save()} disabled={!!busy || !!recorder || transcribing > 0}>Save</button>
         </div>
       </div>
 
@@ -469,7 +469,7 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
       {/* Computer: Cancel and Save stick to the bottom of the window. */}
       <div className="edit-bar">
         <button className="btn" onClick={cancel}>Cancel</button>
-        <button className="btn primary" onClick={() => save()} disabled={!!busy || !!recorder || transcribing > 0}>Save</button>
+        <button className={`btn primary save-btn ${dirty ? 'lit' : 'quiet'}`} onClick={() => save()} disabled={!!busy || !!recorder || transcribing > 0}>Save</button>
       </div>
       {needTitle && (
         <Dialog title="This entry needs a title" onClose={goToTitle}>
