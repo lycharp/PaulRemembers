@@ -74,6 +74,9 @@ export function EntryCard({ e, onOpen }: { e: Entry; onOpen?: () => void }) {
   );
 }
 
+/** "All journals" with its rainbow dot, as the title when every journal is shown. */
+const allName = (title?: string) => (title === 'All journals' ? <span className="journal-name"><span className="journal-dot all" aria-hidden /> <span>All journals</span></span> : title);
+
 export function Timeline() {
   const canWrite = useCanWriteHere();
   const [q, setQ] = useState(returnTo.q);
@@ -187,11 +190,11 @@ export function Timeline() {
     <div className="timeline" ref={listRef}>
       <div className="page-head sticky-head">
         <div className="grow">
-          <h1>{currentJournal ? <JournalName journal={currentJournal} /> : title}</h1>
+          {/* The journal's name is also the button for switching journals. */}
+          <h1><JournalSelect variant="title">{currentJournal ? <JournalName journal={currentJournal} /> : allName(title)}</JournalSelect></h1>
           {sharedLine(currentJournal) && <div className="muted small">{sharedLine(currentJournal)}</div>}
           <SharedWithLine journal={currentJournal} />
         </div>
-        <JournalSelect className="mobile-only" />
       </div>
       <div className="toolbar">
         <input className="search" type="search" placeholder="Search entries" value={q} onChange={(e) => setQ(e.target.value)} />

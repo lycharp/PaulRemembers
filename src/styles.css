@@ -907,3 +907,16 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 /* iPhone: Save sits on the purple bar at the top, so lit = white with a glow. */
 .entry-edit > .edit-actions .btn.save-btn.quiet { background: var(--surface); border-color: var(--surface); color: var(--muted); opacity: 0.75; }
 .entry-edit > .edit-actions .btn.save-btn.lit { background: #fff; border-color: #fff; color: #2a1a66; box-shadow: 0 0 14px rgba(255, 255, 255, 0.7); }
+
+/* The journal's name at the top of the Journal and Calendar pages is the
+   button for switching journals, with a small round arrow after it. */
+.name-switch { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 2px 6px 2px 0; margin: 0; border: 0; border-radius: 12px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.name-switch-arrow { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); transition: background 0.15s; }
+.name-switch-arrow .icon { width: 17px; height: 17px; }
+.name-switch:hover .name-switch-arrow { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+@media (max-width: 760px) {
+  .name-switch-arrow { width: 26px; height: 26px; }
+}
+/* On a computer the journal list is a small menu under the name. */
+.menu-backdrop { background: transparent; display: block; }
+.sheet.journal-menu { position: fixed; width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; border: 1px solid var(--line); padding: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }

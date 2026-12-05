@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './components/Icon';
 import { rememberJournalOnline } from './cloud/cloud';
@@ -163,20 +163,36 @@ export function useSharedLine(): (j?: Journal) => string {
   };
 }
 
+/** Phones and narrow windows: the journal list slides up from the bottom. Wider: a small menu under the name. */
+const isNarrow = () => window.matchMedia('(max-width: 760px)').matches;
+
 /**
- * The "Journals" button at the top of pages on small screens. It opens a list
- * from the bottom of the screen: All journals, then yours, then shared ones,
- * each with its full name and icons (the phone's own menu can't show those).
+ * Switching journals. Two looks:
+ * - 'title': the journal's name at the top of a page is itself the button,
+ *   with a small round arrow after it (Journal and Calendar pages).
+ * - 'button': a "Journals ▾" style button (Insights, and the empty Journal page).
+ * On a phone it opens a list from the bottom of the screen; on a computer, a
+ * small menu just under the name. Both show All journals, then yours, then
+ * shared ones, each with its full name and icons.
+ * With only one journal there is nothing to switch to: 'title' shows the plain
+ * name (children) and 'button' shows nothing.
  */
-export function JournalSelect({ className = '' }: { className?: string }) {
+export function JournalSelect({ className = '', variant = 'button', children }: { className?: string; variant?: 'button' | 'title'; children?: ReactNode }) {
   const journals = useJournals();
   const [current, setCurrent] = useCurrentJournal();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<null | 'sheet' | { top: number; left: number; maxHeight: number }>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(null);
     window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    // The menu under the name is placed once; close it if the window changes size.
+    const r = () => open !== 'sheet' && setOpen(null);
+    window.addEventListener('resize', r);
+    return () => {
+      window.removeEventListener('keydown', k);
+      window.removeEventListener('resize', r);
+    };
   }, [open]);
   // While the list is open, freeze the page behind it. Otherwise iPhone Safari
   // sends a swipe on the list through to the journal page underneath.
@@ -196,27 +212,44 @@ export function JournalSelect({ className = '' }: { className?: string }) {
       document.removeEventListener('touchmove', stop);
     };
   }, [open]);
-  if (!journals || journals.length < 2) return null;
+  if (!journals || journals.length < 2) return variant === 'title' ? <>{children}</> : null;
   const { mine, shared, system } = splitJournals(journals);
   const pick = (c: string) => {
     setCurrent(c);
-    setOpen(false);
+    setOpen(null);
+  };
+  const show = () => {
+    const b = btnRef.current?.getBoundingClientRect();
+    if (isNarrow() || !b) return setOpen('sheet');
+    // Below the whole heading, so the "Shared with" line under the name stays visible.
+    const head = btnRef.current?.closest('.page-head .grow')?.getBoundingClientRect() ?? b;
+    const top = head.bottom + 8;
+    setOpen({ top, left: Math.max(8, Math.min(b.left, window.innerWidth - 328)), maxHeight: Math.max(200, window.innerHeight - top - 16) });
   };
   const row = (j: Journal) => (
     <button key={j.id} className={current === j.id ? 'on' : ''} onClick={() => pick(j.id)}><JournalName journal={j} /></button>
   );
+  const menu = open !== 'sheet' && open;
   return (
     <>
-      <button className={`btn journal-btn ${className}`} onClick={() => setOpen(true)} aria-haspopup="dialog">
-        {/* Pages without a journal title (Calendar, Insights) show which journal is chosen. */}
-        {className.includes('page-select')
-          ? (current === 'all' ? <span className="journal-name"><span className="journal-dot all" aria-hidden /> All journals</span> : <JournalName journal={journals.find((j) => j.id === current)} />)
-          : 'Journals'} <span aria-hidden>▾</span>
-      </button>
+      {variant === 'title' ? (
+        <button ref={btnRef} className={`name-switch ${className}`} data-tour="journal-name" onClick={show} aria-haspopup="dialog" aria-label="Switch journal">
+          {children}
+          <span className="name-switch-arrow" aria-hidden><Icon name="chevron-down" /></span>
+        </button>
+      ) : (
+        <button ref={btnRef} className={`btn journal-btn ${className}`} onClick={show} aria-haspopup="dialog">
+          {/* Pages without a journal title (Insights) show which journal is chosen. */}
+          {className.includes('page-select')
+            ? (current === 'all' ? <span className="journal-name"><span className="journal-dot all" aria-hidden /> All journals</span> : <JournalName journal={journals.find((j) => j.id === current)} />)
+            : 'Journals'} <span aria-hidden>▾</span>
+        </button>
+      )}
       {open && createPortal(
-        <div className="sheet-backdrop" onClick={() => setOpen(false)}>
-          <div className="sheet" role="dialog" aria-label="Journals" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-grip" aria-hidden />
+        <div className={`sheet-backdrop ${menu ? 'menu-backdrop' : ''}`} onClick={() => setOpen(null)}>
+          <div className={`sheet ${menu ? 'journal-menu' : ''}`} role="dialog" aria-label="Journals" onClick={(e) => e.stopPropagation()}
+            style={menu ? { top: menu.top, left: menu.left, maxHeight: menu.maxHeight } : undefined}>
+            {!menu && <div className="sheet-grip" aria-hidden />}
             <button className={current === 'all' ? 'on' : ''} onClick={() => pick('all')}><span className="journal-name"><span className="journal-dot all" aria-hidden /> All journals</span></button>
             {mine.length > 0 && <div className="journal-list-head">My journals</div>}
             {mine.map(row)}
@@ -224,7 +257,7 @@ export function JournalSelect({ className = '' }: { className?: string }) {
             {shared.map(row)}
             {system.length > 0 && <div className="journal-list-head">System journals</div>}
             {system.map(row)}
-            <button className="btn sheet-close" onClick={() => setOpen(false)}>Close</button>
+            {!menu && <button className="btn sheet-close" onClick={() => setOpen(null)}>Close</button>}
           </div>
         </div>,
         document.body,

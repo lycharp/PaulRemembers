@@ -27,6 +27,7 @@ const PARTS = {
   eyeOff: <><path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M6.6 6.6C3.9 8.3 2.5 12 2.5 12S6 18.5 12 18.5c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3.5 3.5l17 17" /></>,
   download: <path d="M12 3.5v11M7.5 10 12 14.5 16.5 10M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3" />,
   plus: <path d="M12 5v14M5 12h14" strokeWidth="2.4" />,
+  'chevron-down': <path d="M6.5 9.5 12 15l5.5-5.5" strokeWidth="2.8" />,
 };
 export type IconName = keyof typeof PARTS;
 
