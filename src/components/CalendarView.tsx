@@ -42,14 +42,14 @@ export function CalendarView() {
 
   return (
     <div className="calendar-page">
-      {/* Which journal the calendar shows, and a button to switch, on every screen size. */}
+      {/* Which journal the calendar shows; select its name to switch, on every screen size. */}
       <div className="page-head cal-journal">
         <div className="grow">
-          <h1>{currentJournal ? <JournalName journal={currentJournal} /> : 'All journals'}</h1>
+          {/* The journal's name is also the button for switching journals. */}
+          <h1><JournalSelect variant="title">{currentJournal ? <JournalName journal={currentJournal} /> : <span className="journal-name"><span className="journal-dot all" aria-hidden /> <span>All journals</span></span>}</JournalSelect></h1>
           {sharedLine(currentJournal) && <div className="muted small">{sharedLine(currentJournal)}</div>}
           <SharedWithLine journal={currentJournal} />
         </div>
-        <JournalSelect />
       </div>
       <div className="cal-head">
         <button className="btn ghost cal-arrow" onClick={() => shift(-1)} aria-label="Previous month">‹</button>

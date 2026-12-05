@@ -26,6 +26,8 @@ const STEPS: Step[] = [
   { target: '[data-tour="nav-/"]', title: 'Your journal', text: 'All your entries, newest first. Use the search box and filters at the top to find old memories.' },
   { target: '[data-tour="nav-/calendar"]', title: 'Calendar', text: 'See which days you wrote on, and tap a day to read it.' },
   { target: '[data-tour="journals"]', title: 'Journals', text: 'Keep separate journals, like Travel or Family. Click one to open it. The app remembers the last journal you were in and opens it next time.' },
+  // Phones have no journal list on the side: the journal's name at the top is the switch.
+  { target: '[data-tour="journal-name"]', title: 'Journals', text: 'Keep separate journals, like Travel or Family. Tap the journal\'s name at the top to switch to another one. The app remembers the last journal you were in and opens it next time.', only: () => window.matchMedia('(max-width: 760px)').matches },
   { target: '[data-tour="nav-/settings"]', title: 'Settings', text: 'Your journals, sharing a journal with family, importing from Apple\'s Journal app, backups, and installing the app on Windows, Mac, iPhone or Android.' },
   { target: '[data-tour="account"]', title: 'Your account', text: 'Signed in, your journal is saved online and shows up on your other computers and your phone. Your Insights (streaks and "On this day" memories), your name and icon, Light or Dark, and the passcode lock are here too.' },
   { target: '[data-tour="nav-/help"]', title: 'Help', text: 'Answers to common questions live here, and you can take this tour again whenever you like.' },
