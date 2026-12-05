@@ -489,6 +489,12 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .dialog { width: min(480px, 100%); display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .dialog h3 { margin: 0; }
+/* "What's new" pop-up */
+.whats-new p { margin: 0 0 8px; }
+.whats-new .news-label { margin-top: 14px; }
+.whats-new .muted { margin-top: 14px; }
+.news-never { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.news-never input { width: 1.25rem; height: 1.25rem; margin: 0; }
 .shared-page { max-width: 760px; margin: 0 auto; padding: 32px 16px; }
 .shared-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; margin: 0 0 22px; width: fit-content; }
 .shared-brand img { width: 1.875rem; height: 1.875rem; }
