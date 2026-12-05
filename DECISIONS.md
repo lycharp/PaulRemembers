@@ -27,6 +27,7 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-05 | **Shared with you on the empty Journal page.** When your own journal is empty and someone has shared journals with you, the page lists them first: the owner's icon, the journal's name, "Shared by … · you can read/edit", how many entries, and an **Open** button. "My Journal is empty" with New entry and Import stays below. The old **Journals ▾** button on that page is gone; the journal's name at the top is the switcher, like the Journal and Calendar pages. Only Insights keeps a button. | [#PRNUM](https://github.com/lycharp/PaulRemembers/pull/PRNUM) |
 | 2026-12-05 | **"What's new" pop-up** announcing Appearance: Light/Dark and Text size can be changed right inside it, plus **Done**, **Open Account Settings** (Paul's wording) and **Don't show this again**. Shows once each time the app opens, after loading, never over the tour or another pop-up; brand-new people get the tour first and this the next time. "Don't show this again" is remembered on this device only. Built to be reused for future news (new id = everyone sees it again). | [#83](https://github.com/lycharp/PaulRemembers/pull/83) |
 | 2026-12-05 | **Text size** on the Account page, under Appearance: Automatic, Normal, Large, Larger, Largest (1×, 1.15×, 1.3×, 1.5×). Saved on this device only. Automatic follows the iPhone/iPad text size (capped at 1.5×); other devices stay Normal. Text, icons and buttons grow together; bottom bar labels stop growing so they still fit; photos and videos stay the same size. | [#82](https://github.com/lycharp/PaulRemembers/pull/82) |
 | 2026-12-05 | The separate **Journals ▾** button on the Journal and Calendar pages is gone. The journal's name at the top is now the button, with a small round arrow after it. On iPhone it opens the journal list from the bottom; on a computer, a small menu under the name. Insights and the empty Journal page keep their button. With only one journal the name is plain. | [#81](https://github.com/lycharp/PaulRemembers/pull/81) |
@@ -102,6 +103,7 @@ Newest first.
 
 | Date | Idea | Why not |
 |---|---|---|
+| 2026-12-05 | Opening a shared journal straight away the first time someone invited opens the app. | Paul chose to show the shared journals on the empty page instead ([#PRNUM](https://github.com/lycharp/PaulRemembers/pull/PRNUM)). |
 | 2026-11-16 | "Speak to write" microphone button. | Paul decided to drop it ([#44](https://github.com/lycharp/PaulRemembers/pull/44)). |
 | 2026-11-11 | Link preview cards. | They needed an outside service. The short 🔗 label is simpler and works offline. |
 | 2026-11-10 | Keeping deleted journals for 7 days. | The 7 daily backups already cover it. |

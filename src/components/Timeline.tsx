@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { noteOpened } from '../cloud/sharing';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Entry } from '../db';
-import { JournalMark, JournalName, JournalSelect, useCanWriteHere, SharedSign, useJournalLabel, useSharedLine, SharedWithLine, useCurrentJournal, useEntries, useIsBookmarked, useJournals } from '../journals';
+import { db, isOwnJournal, type Entry, type Journal } from '../db';
+import { JournalMark, JournalName, JournalSelect, splitJournals, useCanWriteHere, SharedSign, useJournalLabel, useSharedLine, SharedWithLine, useCurrentJournal, useEntries, useIsBookmarked, useJournals } from '../journals';
 import { fmtMonth, fmtShort, go, monthKey, moodFor } from '../util';
 import { Gallery, MediaTile, VoiceNote } from './Media';
 import { PoquitoBadge } from './About';
@@ -77,6 +77,45 @@ export function EntryCard({ e, onOpen }: { e: Entry; onOpen?: () => void }) {
 /** "All journals" with its rainbow dot, as the title when every journal is shown. */
 const allName = (title?: string) => (title === 'All journals' ? <span className="journal-name"><span className="journal-dot all" aria-hidden /> <span>All journals</span></span> : title);
 
+/**
+ * "Shared with you": a card for each journal someone has shared with you, with
+ * an Open button. Shown on an empty journal page of your own (see Timeline).
+ */
+function SharedWithYou({ journals }: { journals: Journal[] }) {
+  const [, setCurrent] = useCurrentJournal();
+  const sharedLine = useSharedLine();
+  const ids = journals.map((j) => j.id).join(',');
+  const counts = useLiveQuery(async () => {
+    const m = new Map<string, number>();
+    for (const id of ids.split(',')) m.set(id, await db.entries.where('journalId').equals(id).count());
+    return m;
+  }, [ids]);
+  const open = (id: string) => {
+    forgetListPosition();
+    setCurrent(id);
+  };
+  return (
+    <section className="shared-start">
+      <h2>Shared with you</h2>
+      <p className="muted">{journals.length === 1 ? 'This journal was shared with you. Open it to start reading.' : 'These journals were shared with you. Open one to start reading.'}</p>
+      {journals.map((j) => {
+        const n = counts?.get(j.id);
+        return (
+          <div key={j.id} className="shared-start-card">
+            <JournalMark journal={j} />
+            <div className="grow">
+              <div className="shared-start-name">{j.name}</div>
+              <div className="muted small">{sharedLine(j)}</div>
+              {n !== undefined && <div className="muted small">{n === 0 ? 'No entries yet' : n === 1 ? '1 entry' : `${n} entries`}</div>}
+            </div>
+            <button className="btn primary" onClick={() => open(j.id)} aria-label={`Open ${j.name}`}>Open</button>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function Timeline() {
   const canWrite = useCanWriteHere();
   const [q, setQ] = useState(returnTo.q);
@@ -93,6 +132,7 @@ export function Timeline() {
   useEffect(() => {
     if (cloud.user) void noteOpened(currentJournal).catch(() => {});
   }, [currentJournal?.id, cloud.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shared = journals ? splitJournals(journals).shared : [];
   const title = current === 'all' ? (journals && journals.length > 1 ? 'All journals' : journals?.[0]?.name) : journals?.find((j) => j.id === current)?.name;
 
   const shown = useMemo(() => {
@@ -168,34 +208,45 @@ export function Timeline() {
     );
   }
 
+  // The page's top: the journal's name, which is also the button for switching journals.
+  const head = (
+    <div className="page-head sticky-head">
+      <div className="grow">
+        <h1><JournalSelect variant="title">{currentJournal ? <JournalName journal={currentJournal} /> : allName(title)}</JournalSelect></h1>
+        {sharedLine(currentJournal) && <div className="muted small">{sharedLine(currentJournal)}</div>}
+        <SharedWithLine journal={currentJournal} />
+      </div>
+    </div>
+  );
+
   if (entries.length === 0) {
+    // Someone invited to a shared journal usually starts with an empty journal of
+    // their own: show the journals shared with them first, so they can open one.
+    const sharedHere = currentJournal && !isOwnJournal(currentJournal);
+    const showShared = !sharedHere && shared.length > 0;
     return (
-      <div className="empty">
-        <JournalSelect />
-        <div className="empty-icon"><Icon name="journal" /></div>
-        <h2>{current === 'all' ? 'Your journal is empty' : `${title ?? 'This journal'} is empty`}</h2>
-        {canWrite ? <>
-        <p>Write your first entry, or bring in the entries you exported from Apple Journal.</p>
-        <div className="row center">
-          <button className="btn primary" onClick={() => go('/new')}>New entry</button>
-          <button className="btn" onClick={() => go('/import')}>Import from Apple Journal</button>
+      <div className="timeline">
+        {head}
+        {showShared && <SharedWithYou journals={shared} />}
+        <div className={`empty ${showShared ? 'empty-below' : ''}`}>
+          {!showShared && <div className="empty-icon"><Icon name="journal" /></div>}
+          <h2>{current === 'all' ? 'Your journal is empty' : `${title ?? 'This journal'} is empty`}</h2>
+          {canWrite ? <>
+          <p>Write your first entry, or bring in the entries you exported from Apple Journal.</p>
+          <div className="row center">
+            <button className="btn primary" onClick={() => go('/new')}>New entry</button>
+            <button className="btn" onClick={() => go('/import')}>Import from Apple Journal</button>
+          </div>
+          </> : <p>Nothing has been written here yet. You can read this journal but not add to it.</p>}
+          <PoquitoBadge className="home-badge" />
         </div>
-        </> : <p>Nothing has been written here yet. You can read this journal but not add to it.</p>}
-        <PoquitoBadge className="home-badge" />
       </div>
     );
   }
 
   return (
     <div className="timeline" ref={listRef}>
-      <div className="page-head sticky-head">
-        <div className="grow">
-          {/* The journal's name is also the button for switching journals. */}
-          <h1><JournalSelect variant="title">{currentJournal ? <JournalName journal={currentJournal} /> : allName(title)}</JournalSelect></h1>
-          {sharedLine(currentJournal) && <div className="muted small">{sharedLine(currentJournal)}</div>}
-          <SharedWithLine journal={currentJournal} />
-        </div>
-      </div>
+      {head}
       <div className="toolbar">
         <input className="search" type="search" placeholder="Search entries" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips filter-chips">

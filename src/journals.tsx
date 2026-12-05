@@ -170,7 +170,7 @@ const isNarrow = () => window.matchMedia('(max-width: 760px)').matches;
  * Switching journals. Two looks:
  * - 'title': the journal's name at the top of a page is itself the button,
  *   with a small round arrow after it (Journal and Calendar pages).
- * - 'button': a "Journals ▾" style button (Insights, and the empty Journal page).
+ * - 'button': a button showing the chosen journal (Insights, which has no journal title).
  * On a phone it opens a list from the bottom of the screen; on a computer, a
  * small menu just under the name. Both show All journals, then yours, then
  * shared ones, each with its full name and icons.
