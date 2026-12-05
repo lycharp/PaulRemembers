@@ -31,10 +31,25 @@ export function useCanWriteHere(): boolean {
   return journals.length === 0 || journals.some(isWritableJournal);
 }
 
+/**
+ * Where to start when no journal has been picked yet on this device (or saved
+ * with the account): usually All journals. But someone invited to a shared
+ * journal who hasn't written anything of their own starts on their own (empty)
+ * journal, so its page lists the journals shared with them, each with Open.
+ */
+async function firstJournal(): Promise<JournalChoice> {
+  const journals = await listJournals();
+  const own = journals.filter((j) => isOwnJournal(j) && !isSystemJournal(j));
+  if (!own.length || !journals.some((j) => !isOwnJournal(j))) return 'all';
+  const ownIds = new Set(journals.filter(isOwnJournal).map((j) => j.id));
+  const wroteAny = (await db.entries.where('journalId').anyOf([...ownIds]).count()) > 0;
+  return wroteAny ? 'all' : own[0].id;
+}
+
 /** The chosen journal; `loaded` is false until it has been read from storage. */
 export function useCurrentJournal(): [JournalChoice, (c: JournalChoice) => void, boolean] {
   const stored = useLiveQuery(async () => {
-    const c = (await getSetting<string>('currentJournal')) ?? 'all';
+    const c = (await getSetting<string>('currentJournal')) ?? (await firstJournal());
     // Fall back to all journals if the remembered one was deleted.
     return c === 'all' || (await db.journals.get(c)) ? c : 'all';
   }, []);
