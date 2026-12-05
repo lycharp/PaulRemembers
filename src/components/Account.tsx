@@ -4,11 +4,11 @@ import { SUPABASE_KEY, SUPABASE_URL } from '../cloud/config';
 import { appUrl, keepSignedIn, NOT_INVITED_SIGNUP, replaceOtherAccount, setKeepSignedIn, setRecovering, signOut, supabase, syncNow, useCloud } from '../cloud/cloud';
 import { go } from '../util';
 import { ProfileCard } from './People';
-import { AppearanceCard, LinkCard, LockCard } from './Settings';
+import { AppearanceCard, LinkCard, LockCard, TextSizeCard } from './Settings';
 
 /**
  * #/account: sign in, create an account, reset a password, or see sync status,
- * plus the things that are yours on this device: Appearance and Lock (V5).
+ * plus the things that are yours on this device: Appearance, Text size and Lock (V5).
  * Appearance and Lock show even when signed out, so they can always be reached.
  */
 export function Account({ onLock }: { onLock: () => void }) {
@@ -16,6 +16,7 @@ export function Account({ onLock }: { onLock: () => void }) {
   const device = (
     <>
       <AppearanceCard />
+      <TextSizeCard />
       <LockCard onLock={onLock} />
       <LinkCard href="#/insights" icon="insights" title="Insights" text={'Your writing streaks, "On this day" memories from past years, and the places you have been.'} />
     </>

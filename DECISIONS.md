@@ -27,6 +27,7 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-05 | **Text size** on the Account page, under Appearance: Automatic, Normal, Large, Larger, Largest (1×, 1.15×, 1.3×, 1.5×). Saved on this device only. Automatic follows the iPhone/iPad text size (capped at 1.5×); other devices stay Normal. Text, icons and buttons grow together; bottom bar labels stop growing so they still fit; photos and videos stay the same size. | [#82](https://github.com/lycharp/PaulRemembers/pull/82) |
 | 2026-12-05 | The separate **Journals ▾** button on the Journal and Calendar pages is gone. The journal's name at the top is now the button, with a small round arrow after it. On iPhone it opens the journal list from the bottom; on a computer, a small menu under the name. Insights and the empty Journal page keep their button. With only one journal the name is plain. | [#81](https://github.com/lycharp/PaulRemembers/pull/81) |
 | 2026-12-04 | In the entry editor, **Save** is grey until you type or change something (title, writing, photo, mood, place, date or journal), then lights up: bright purple with a glow on a computer, white with a glow on the purple bar on iPhone. Same in dark and light mode. Save still works while grey. | [#80](https://github.com/lycharp/PaulRemembers/pull/80) |
 | 2026-12-04 | Version 5.0: Account holds Account & Sync, Your name and icon, Appearance and Lock (Appearance and Lock also show when signed out). Settings holds My Journals, Shared Journals, Backup, Install, Erase and About. | [#79](https://github.com/lycharp/PaulRemembers/pull/79) |

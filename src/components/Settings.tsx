@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
+import { readTextSize, setTextSize, TEXT_SIZES, type TextSize } from '../textSize';
 import { db, getSetting, setSetting } from '../db';
 import { sha256 } from '../util';
 import { PoquitoBadge } from './About';
@@ -133,6 +134,26 @@ export function AppearanceCard() {
       <div className="chips" role="radiogroup" aria-label="Appearance">
         {options.map(([t, name]) => (
           <button key={t} role="radio" aria-checked={theme === t} className={`chip ${theme === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Automatic (follows the iPhone's text size), Normal, Large, Larger or Largest. Saved on this device only. */
+export function TextSizeCard() {
+  const [size, setSize] = useState<TextSize>(readTextSize);
+  const pick = (t: TextSize) => {
+    setSize(t);
+    setTextSize(t);
+  };
+  return (
+    <section className="card pad">
+      <h3>Text size</h3>
+      <p className="muted">Makes words and buttons bigger. Automatic follows the text size on your iPhone or iPad. This is saved on this device only.</p>
+      <div className="chips" role="radiogroup" aria-label="Text size">
+        {TEXT_SIZES.map(([t, name]) => (
+          <button key={t} role="radio" aria-checked={size === t} className={`chip ${size === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
         ))}
       </div>
     </section>
