@@ -6,6 +6,7 @@ import { Account, SignIn, SyncStatus } from './components/Account';
 import { APP_NAME, PoquitoBadge } from './components/About';
 import { Help } from './components/Help';
 import { Tour } from './components/Tour';
+import { WhatsNew } from './components/WhatsNew';
 import { SharedEntryPage } from './components/Sharing';
 import { hasSavedSignIn, useCloud } from './cloud/cloud';
 import { CalendarView } from './components/CalendarView';
@@ -157,6 +158,7 @@ export function App() {
       {canWrite && <button className="fab" data-tour="new" onClick={() => go('/new')} aria-label="New entry" title="New entry (Ctrl+N)"><Icon name="plus" /></button>}
       {/* Wait for "Getting your journal…" to finish so the tour points at the real screen. */}
       <Tour autoStart={route === '/' && !(cloud.user && !cloud.lastSync && !cloud.error)} />
+      <WhatsNew ready={route === '/' && !(cloud.user && !cloud.lastSync && !cloud.error)} />
     </div>
   );
 }

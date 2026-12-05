@@ -104,8 +104,8 @@ function AdminLinkCard() {
 
 type Theme = 'auto' | 'light' | 'dark';
 
-/** Light, Dark or Automatic (follows the phone or computer). Saved on this device only. */
-export function AppearanceCard() {
+/** The Automatic / Light / Dark buttons. Saved on this device only. Also used in the "What's new" pop-up. */
+export function ThemeChoices() {
   const read = (): Theme => {
     try {
       const t = localStorage.getItem('pr.theme');
@@ -128,34 +128,48 @@ export function AppearanceCard() {
   };
   const options: [Theme, string][] = [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
   return (
+    <div className="chips" role="radiogroup" aria-label="Appearance">
+      {options.map(([t, name]) => (
+        <button key={t} role="radio" aria-checked={theme === t} className={`chip ${theme === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Light, Dark or Automatic (follows the phone or computer). Saved on this device only. */
+export function AppearanceCard() {
+  return (
     <section className="card pad">
       <h3>Appearance</h3>
       <p className="muted">Automatic matches your phone or computer. This is saved on this device only.</p>
-      <div className="chips" role="radiogroup" aria-label="Appearance">
-        {options.map(([t, name]) => (
-          <button key={t} role="radio" aria-checked={theme === t} className={`chip ${theme === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
-        ))}
-      </div>
+      <ThemeChoices />
     </section>
   );
 }
 
-/** Automatic (follows the iPhone's text size), Normal, Large, Larger or Largest. Saved on this device only. */
-export function TextSizeCard() {
+/** The Automatic / Normal / Large / Larger / Largest buttons. Also used in the "What's new" pop-up. */
+export function TextSizeChoices() {
   const [size, setSize] = useState<TextSize>(readTextSize);
   const pick = (t: TextSize) => {
     setSize(t);
     setTextSize(t);
   };
   return (
+    <div className="chips" role="radiogroup" aria-label="Text size">
+      {TEXT_SIZES.map(([t, name]) => (
+        <button key={t} role="radio" aria-checked={size === t} className={`chip ${size === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Automatic (follows the iPhone's text size), Normal, Large, Larger or Largest. Saved on this device only. */
+export function TextSizeCard() {
+  return (
     <section className="card pad">
       <h3>Text size</h3>
       <p className="muted">Makes words and buttons bigger. Automatic follows the text size on your iPhone or iPad. This is saved on this device only.</p>
-      <div className="chips" role="radiogroup" aria-label="Text size">
-        {TEXT_SIZES.map(([t, name]) => (
-          <button key={t} role="radio" aria-checked={size === t} className={`chip ${size === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
-        ))}
-      </div>
+      <TextSizeChoices />
     </section>
   );
 }

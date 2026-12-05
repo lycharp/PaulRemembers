@@ -43,7 +43,7 @@ const setOpen = (v: boolean) => {
   listeners.forEach((l) => l());
 };
 export const startTour = () => setOpen(true);
-const useTourOpen = () => useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => open);
+export const useTourOpen = () => useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => open);
 
 function visible(selector?: string): Element | null {
   if (!selector) return null;
