@@ -5,8 +5,10 @@ import { UpdateBar } from './components/UpdateBar';
 import { DailyBackupBar } from './components/DailyBackupBar';
 import { startCloud } from './cloud/cloud';
 import './styles.css';
+import { startTextSize } from './textSize';
 
 startCloud();
+startTextSize();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
