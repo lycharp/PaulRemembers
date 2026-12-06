@@ -90,7 +90,7 @@ export function WhatsNew({ ready }: { ready: boolean }) {
       <div className="row">
         <button type="button" className="btn primary" onClick={close}>Done</button>
         {NEWS.button && (
-          <button type="button" className="btn ghost" onClick={() => { close(); go(NEWS.button!.href); }}>{NEWS.button.label}</button>
+          <button type="button" className="btn" onClick={() => { close(); go(NEWS.button!.href); }}>{NEWS.button.label}</button>
         )}
       </div>
     </Dialog>
