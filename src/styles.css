@@ -861,10 +861,25 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .reaction-count { font-size: 0.9rem; }
 .reaction-add { border: 1px dashed var(--muted); background: transparent; color: var(--muted); font-weight: 500; }
 .reaction-add:hover, .reaction:hover { border-color: var(--accent); }
-.reaction-picker { display: inline-flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px; box-shadow: var(--shadow); max-width: 100%; }
-.reaction-picker button { border: 0; background: transparent; font-size: 1.45rem; line-height: 1; padding: 6px 7px; border-radius: 999px; cursor: pointer; min-width: 40px; min-height: 40px; }
-.reaction-picker button:hover { background: var(--surface-2); }
-.reaction-picker button.mine { background: var(--accent-soft); }
+/* The emoji choices: one line that scrolls sideways when they don't all fit (phones), with arrows at the ends that have more. */
+.reaction-picker { position: relative; flex: 0 1 auto; min-width: 0; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow); overflow: hidden; }
+.reaction-strip { display: flex; gap: 2px; padding: 3px 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.reaction-strip::-webkit-scrollbar { display: none; }
+.reaction-strip button { flex: none; border: 0; background: transparent; font-size: 1.45rem; line-height: 1; padding: 6px 7px; border-radius: 999px; cursor: pointer; min-width: 40px; min-height: 40px; }
+@media (hover: hover) { .reaction-strip button:hover { background: var(--surface-2); } .reaction-arrow:hover { border-color: var(--accent); } }
+@media (min-width: 760px) { .reaction-strip { gap: 0; } .reaction-strip button { min-width: 38px; padding: 6px 5px; } }
+.reaction-strip button.mine { background: var(--accent-soft); }
+.reaction-picker::before, .reaction-picker::after { content: ''; position: absolute; top: 0; bottom: 0; width: 56px; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.reaction-picker::before { left: 0; background: linear-gradient(to right, var(--surface) 55%, transparent); }
+.reaction-picker::after { right: 0; background: linear-gradient(to left, var(--surface) 55%, transparent); }
+.reaction-picker.more-left::before, .reaction-picker.more-right::after { opacity: 1; }
+.reaction-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 1; width: 34px; height: 34px; padding: 0; display: grid; place-items: center;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(30, 20, 60, 0.18); cursor: pointer;
+}
+.reaction-arrow.left { left: 4px; }
+.reaction-arrow.right { right: 4px; }
+.reaction-arrow svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .reaction-who {
   position: absolute; left: 0; top: calc(100% + 6px); z-index: 20; min-width: 180px; max-width: min(280px, 80vw);
   background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
