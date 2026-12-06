@@ -9,7 +9,11 @@ import { getSetting, setSetting } from '../db';
 import { cloudUser, supabase, syncSoon } from './cloud';
 
 /** The fixed set, in the order they're offered. */
-export const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '👎'] as const;
+export const REACTIONS = [
+  '❤️', '😂', '😮', '😢', '👍', '👎',
+  '🙏', '🥰', '🎉', '👏', '🤗', '🔥', '😍', '🤔',
+  '🧚', '🍺', '🍷', '🏖️', '🌅', '🌄', '💃', '🎶',
+] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
 /** Heading of the "who reacted" box. */
@@ -20,6 +24,22 @@ export const REACTION_LABEL: Record<Reaction, string> = {
   '😢': 'Felt sad',
   '👍': 'Liked by',
   '👎': 'Not a fan',
+  '🙏': 'Thankful',
+  '🥰': 'Adored by',
+  '🎉': 'Celebrating',
+  '👏': 'Applauded by',
+  '🤗': 'Hugs from',
+  '🔥': 'On fire',
+  '😍': 'In love',
+  '🤔': 'Thinking',
+  '🧚': 'Magical',
+  '🍺': 'Cheers',
+  '🍷': 'Cheers',
+  '🏖️': 'Beach vibes',
+  '🌅': 'Sunset',
+  '🌄': 'Sunrise',
+  '💃': 'Dancing',
+  '🎶': 'Music',
 };
 
 /** One person's reaction. */

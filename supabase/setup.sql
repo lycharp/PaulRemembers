@@ -568,10 +568,15 @@ grant execute on function public.claim_invite_send(text, text) to authenticated;
 create table if not exists public.reactions (
   entry_id   text not null,
   user_id    uuid not null default auth.uid() references auth.users on delete cascade,
-  emoji      text not null check (emoji in ('❤️', '😂', '😮', '😢', '👍', '👎')),
+  emoji      text not null,
   created_at timestamptz not null default now(),
   primary key (entry_id, user_id, emoji)
 );
+-- The emojis people can pick (keep in step with REACTIONS in src/cloud/reactions.ts).
+-- Dropped and added again so running this file updates the list.
+alter table public.reactions drop constraint if exists reactions_emoji_check;
+alter table public.reactions add constraint reactions_emoji_check check (emoji in (
+  '❤️', '😂', '😮', '😢', '👍', '👎', '🙏', '🥰', '🎉', '👏', '🤗', '🔥', '😍', '🤔', '🧚', '🍺', '🍷', '🏖️', '🌅', '🌄', '💃', '🎶'));
 alter table public.reactions enable row level security;
 drop policy if exists "read" on public.reactions;
 drop policy if exists "add own" on public.reactions;

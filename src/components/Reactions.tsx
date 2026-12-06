@@ -125,7 +125,7 @@ export function EntryReactions({ entry, journal }: { entry: Entry; journal?: Jou
         </span>
       ))}
       {picking ? (
-        <span className="reaction-picker" role="group" aria-label="Choose a reaction">
+        <ReactionPicker>
           {REACTIONS.map((emoji) => {
             const mine = groups.some((g) => g.emoji === emoji && g.mine);
             return (
@@ -138,13 +138,63 @@ export function EntryReactions({ entry, journal }: { entry: Entry; journal?: Jou
               </button>
             );
           })}
-        </span>
+        </ReactionPicker>
       ) : (
         <button type="button" className="reaction-add" title="Add a reaction" aria-label="Add a reaction" onClick={() => { setWho(undefined); setPicking(true); }}>
           ☺ +
         </button>
       )}
       {error && <div className="reaction-error" role="alert">{error}</div>}
+    </div>
+  );
+}
+
+/**
+ * The emoji choices on one line. When they don't all fit (on a phone), the
+ * line scrolls sideways, and round arrow buttons show at each end that has
+ * more: swipe, or select an arrow to move along.
+ */
+function ReactionPicker({ children }: { children: React.ReactNode }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+
+  const check = () => {
+    const el = strip.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
+  };
+
+  useEffect(() => {
+    check();
+    const el = strip.current;
+    if (!el) return;
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const move = (dir: 1 | -1) => {
+    const el = strip.current;
+    if (el) el.scrollBy({ left: dir * Math.max(80, el.clientWidth * 0.7), behavior: 'smooth' });
+  };
+
+  return (
+    <div className={`reaction-picker ${more.left ? 'more-left' : ''} ${more.right ? 'more-right' : ''}`}>
+      <div className="reaction-strip" ref={strip} onScroll={check} role="group" aria-label="Choose a reaction">
+        {children}
+      </div>
+      {more.left && (
+        <button type="button" className="reaction-arrow left" aria-label="Show earlier reactions" title="Show earlier reactions" onClick={() => move(-1)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg>
+        </button>
+      )}
+      {more.right && (
+        <button type="button" className="reaction-arrow right" aria-label="Show more reactions" title="Show more reactions" onClick={() => move(1)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5" /></svg>
+        </button>
+      )}
     </div>
   );
 }
