@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { db, defaultJournalId, deleteEntry, emptyEntry, newId, type Entry, type Media, type MediaKind } from '../db';
+import { db, defaultJournalId, deleteEntry, emptyEntry, newId, type Entry, type Media, type MediaKind, type Place } from '../db';
 import { fmtDay, fmtTime, go, MOODS, setLeaveGuard, moodFor, PROMPTS, toLocalInput, wordCount } from '../util';
 import { AudioTranscript, EditTranscript, Gallery, KeptTranscript, Lightbox, MediaTile, PendingTile } from './Media';
 import { JournalLine, JournalMark, splitJournals, toggleSharedBookmark, useJournalLabel, useCurrentJournal, useIsBookmarked, useJournals, useWritableJournals } from '../journals';
 import { heicToJpeg, isHeic } from '../importer/appleJournal';
 import { PlaceInput } from './PlaceInput';
+import { nearbyPlaces, withTown, type NearbyPlace } from '../nearby';
 import { Icon } from './Icon';
 import { Linkified } from './Linkified';
 import { makePoster } from '../poster';
@@ -252,25 +253,45 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
       alert('Could not use the microphone. Check that the browser has permission.');
     }
   };
+  // "Use my location": fill in the area straight away, then offer named places
+  // (shops, cafés, offices…) close by to pick from.
+  const [nearby, setNearby] = useState<{ looking: boolean; list: NearbyPlace[]; failed?: boolean; area?: Place; town?: string } | null>(null);
+  const locateRun = useRef(0);
   const useLocation = () => {
     if (!navigator.geolocation) return;
+    const run = ++locateRun.current;
     setBusy('Finding your location…');
+    setNearby(null);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude: lat, longitude: lng } = pos.coords;
+        const places = nearbyPlaces(lat, lng).catch(() => null);
         let name = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        let town: string | undefined;
         try {
           const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14`);
           const j = await r.json();
           const a = j.address ?? {};
-          name = [a.suburb ?? a.neighbourhood, a.city ?? a.town ?? a.village, a.state].filter(Boolean).join(', ') || name;
+          town = a.city ?? a.town ?? a.village ?? a.municipality;
+          name = [a.suburb ?? a.neighbourhood, town, a.state].filter(Boolean).join(', ') || name;
         } catch { /* offline: keep coordinates */ }
-        setDraft({ ...draftRef.current, place: { name, lat, lng } });
+        if (run !== locateRun.current) return;
+        const area: Place = { name, lat, lng };
+        setDraft({ ...draftRef.current, place: area });
         setBusy('');
+        setNearby({ looking: true, list: [], area, town });
+        const list = await places;
+        if (run !== locateRun.current) return;
+        setNearby((n) => (n ? { ...n, looking: false, list: list ?? [], failed: !list } : n));
       },
       () => setBusy(''),
       { timeout: 10000 }
     );
+  };
+  const pickNearby = (place: Place) => {
+    locateRun.current++;
+    setDraft({ ...draftRef.current, place });
+    setNearby(null);
   };
 
   // Ask before leaving with unsaved writing (a new entry with something in it, or edits).
@@ -456,6 +477,37 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
           <button className="icon-btn" onClick={useLocation} title="Use my location" aria-label="Use my location"><Icon name="locate" /></button>
         </div>
       </div>
+      {nearby && (
+        <div className="nearby" role="group" aria-label="Places near you">
+          <div className="nearby-head">
+            <strong>Where are you?</strong>
+            <button className="icon-btn nearby-close" onClick={() => setNearby(null)} title="Close" aria-label="Close">×</button>
+          </div>
+          {nearby.looking && <p className="muted small">Looking for places near you…</p>}
+          {!nearby.looking && nearby.failed && <p className="muted small">Couldn't look up businesses just now (the free map service may be busy), so the area name is kept. Try again in a minute.</p>}
+          {!nearby.looking && !nearby.failed && nearby.list.length === 0 && <p className="muted small">No businesses found close by, so the area name is kept.</p>}
+          <div className="nearby-list">
+            {nearby.list.map((p) => {
+              const name = withTown(p.name, nearby.town);
+              return (
+                <button key={p.name} className={`nearby-opt ${draft.place?.name === name ? 'on' : ''}`} onClick={() => pickNearby({ name, lat: p.lat, lng: p.lng })}>
+                  <Icon name="pin" className="inline-icon" />
+                  <span className="nearby-name">{p.name}</span>
+                  <span className="muted small">{p.kind} · {p.metres < 10 ? 'right here' : `${p.metres} m away`}</span>
+                </button>
+              );
+            })}
+            {nearby.area && (
+              <button className={`nearby-opt ${draft.place?.name === nearby.area.name ? 'on' : ''}`} onClick={() => pickNearby(nearby.area!)}>
+                <Icon name="pin" className="inline-icon" />
+                <span className="nearby-name">{nearby.area.name}</span>
+                <span className="muted small">Just the area</span>
+              </button>
+            )}
+          </div>
+          {!nearby.looking && <p className="muted small">Business names come from OpenStreetMap, so some places may be missing. You can always type the name.</p>}
+        </div>
+      )}
       <div className="moods">
         <span className="muted moods-label">How are you feeling?</span>
         {MOODS.map((m) => (

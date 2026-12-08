@@ -525,6 +525,22 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .place-options li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
 .place-options li.on { background: var(--accent-soft); color: var(--accent); }
 
+/* "Use my location": places near you to pick from */
+.nearby { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.nearby-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nearby .nearby-close { width: 2rem; height: 2rem; font-size: 1.3rem; line-height: 1; }
+.nearby p { margin: 6px 0; }
+.nearby-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.nearby-opt {
+  display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 1px; align-items: baseline; width: 100%; text-align: left;
+  font: inherit; color: inherit; background: none; border: 0; border-radius: 8px; padding: 8px; cursor: pointer;
+}
+.nearby-opt .muted { grid-column: 2; }
+.nearby-opt.on { background: var(--accent-soft); }
+@media (hover: hover) { .nearby-opt:hover { background: var(--accent-soft); } }
+.nearby-opt.on .nearby-name { color: var(--accent); }
+.nearby-name { font-weight: 600; }
+
 /* Audio transcripts */
 .transcript { margin: 8px 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); }
 .transcript p { margin: 8px 0 0; white-space: pre-wrap; }
