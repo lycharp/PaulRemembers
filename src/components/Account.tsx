@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { SUPABASE_KEY, SUPABASE_URL } from '../cloud/config';
 import { appUrl, keepSignedIn, NOT_INVITED_SIGNUP, replaceOtherAccount, setKeepSignedIn, setRecovering, signOut, supabase, syncNow, useCloud } from '../cloud/cloud';
 import { go } from '../util';
+import { Fold } from './Fold';
 import { ProfileCard } from './People';
 import { AppearanceCard, LinkCard, LockCard, TextSizeCard } from './Settings';
 
@@ -18,7 +19,7 @@ export function Account({ onLock }: { onLock: () => void }) {
       <AppearanceCard />
       <TextSizeCard />
       <LockCard onLock={onLock} />
-      <LinkCard href="#/insights" icon="insights" title="Insights" text={'Your writing streaks, "On this day" memories from past years, and the places you have been.'} />
+      <LinkCard href="#/insights" title="Insights" />
     </>
   );
   if (!cloud.configured) {
@@ -56,16 +57,14 @@ export function AccountCard() {
   if (!cloud.configured) return null;
   if (!cloud.user) {
     return (
-      <section className="card pad">
-        <h3>Account & Sync</h3>
+      <Fold id="account" title="Account & Sync" summary="Not signed in" open>
         <p className="muted">Sign in to keep your journal safe online, see it on your phone and other computers, and share entries or whole journals.</p>
         <button className="btn primary" onClick={() => go('/account')}>Sign in</button>
-      </section>
+      </Fold>
     );
   }
   return (
-    <section className="card pad">
-      <h3>Account & Sync</h3>
+    <Fold id="account" title="Account & Sync" summary={<SyncSummary />} open={cloud.otherAccount}>
       <p>Signed in as <strong>{cloud.user.email}</strong></p>
       {cloud.otherAccount ? (
         <div className="notice error">
@@ -98,8 +97,20 @@ export function AccountCard() {
           {cloud.pending > 0 && <span className="small">{cloud.pending} changes have not been uploaded yet. Removing the copy here would lose them.</span>}
         </div>
       )}
-    </section>
+    </Fold>
   );
+}
+
+/** The short sync status on the folded Account & Sync line. */
+function SyncSummary() {
+  const c = useCloud();
+  if (c.otherAccount) return <span className="error-text">Needs your attention</span>;
+  if (c.error) return <span className="error-text">Sync problem</span>;
+  if (c.syncing) return <>Syncing…</>;
+  if (!navigator.onLine) return <>Offline</>;
+  if (c.pending) return <>{c.pending} waiting to upload</>;
+  if (c.lastSync) return <>Up to date</>;
+  return null;
 }
 
 /** A bar that fills as photos and videos download (or changes upload), with a count. */

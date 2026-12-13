@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { accountLabel, backupFileName, buildBackup } from '../backup';
@@ -47,8 +48,7 @@ export function EraseCard() {
   const canDelete = signedIn && ownPicked.length > 0;
 
   return (
-    <section className="card pad">
-      <h3>Erase local journal data, or delete</h3>
+    <Fold id="erase" title="Erase local journal data, or delete">
       <p className="muted">
         {signedIn
           ? <><strong>Erase Local Journal Data</strong> takes journals off this computer only; your account keeps its copy online. <strong>Delete</strong> removes journals for good: from this computer, from your account, and for anyone you shared them with.</>
@@ -82,7 +82,7 @@ export function EraseCard() {
           onDone={() => (setAction(null), setChoice('all'))}
         />
       )}
-    </section>
+    </Fold>
   );
 }
 

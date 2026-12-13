@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { useCallback, useEffect, useState } from 'react';
 import { useCloud } from '../cloud/cloud';
 import { nameOf, usePeople } from '../cloud/people';
@@ -66,8 +67,7 @@ export function RecentlyDeletedCard() {
   };
 
   return (
-    <section className="card pad">
-      <h3>Recently deleted</h3>
+    <Fold id="recently-deleted" title="Recently deleted" summary={`Kept ${TRASH_DAYS} days`}>
       <p className="muted">Journals and entries you delete wait here for {TRASH_DAYS} days, with their photos, videos and recordings. Then they are deleted for good.</p>
       {!open ? (
         <div className="row">
@@ -105,6 +105,6 @@ export function RecentlyDeletedCard() {
         </ul>
       )}
       {msg && <div className={`notice ${msg.ok ? 'ok' : 'error'}`}>{msg.text}</div>}
-    </section>
+    </Fold>
   );
 }
