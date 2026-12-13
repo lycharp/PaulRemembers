@@ -12,7 +12,7 @@ PR links go to https://github.com/lycharp/PaulRemembers/pull/NUMBER.
 |---|---|---|
 | Agree a short, plain plan with Paul before any code is written. Investigation is fine without asking. | 2026-11-09 | [#25](https://github.com/lycharp/PaulRemembers/pull/25) |
 | Say "select", never "tick", in the app, Help, PR descriptions and messages. | 2026-11-10 | [#29](https://github.com/lycharp/PaulRemembers/pull/29) |
-| Never say the app backs up your data for you. People make their own backups. | 2026-11 | Project chat |
+| Never say the app backs up your data for you. People make their own backups. (The nightly backup from 2026-12-13 is Paul's safety net for the online copy; the app still doesn't promise it.) | 2026-11 | Project chat |
 | Combine related changes into fewer pull requests. | 2026-11-16 | Project chat |
 | Merge with GitHub's normal "Merge pull request" button (not squash or rebase), because the version number counts merge commits. | 2026-11-10 | [#31](https://github.com/lycharp/PaulRemembers/pull/31) |
 | Version numbers: each merged PR adds .1. A big change starts a new number: 2.0 = #44, 3.0 = #56, 4.0 = #67, 5.0 = #79. About shows the version and its date. Before 2.0 the version was "1." plus the latest PR number. | 2026-11-16 | [#45](https://github.com/lycharp/PaulRemembers/pull/45) |
@@ -27,6 +27,8 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-13 | **Nightly backup with Backblaze B2.** Every night a GitHub job copies the whole online database and every photo, video and voice recording to a private Backblaze B2 bucket, encrypted with a password only Paul keeps. B2 keeps the old copy of anything changed or removed for 30 days, and database copies are kept for 30 nights. A second job, **Restore from nightly backup**, puts what a chosen night had (and is now deleted, or optionally changed) into Recently deleted. Chosen over Supabase Point-in-Time Recovery (about $100 to $400 a month, database only) and over moving files to another provider (big rebuild). Costs under $1 a month. The app's own text still tells people to make their own backups. Setup: docs/BACKUPS.md. | [#PRNUM](https://github.com/lycharp/PaulRemembers/pull/PRNUM) |
+| 2026-12-13 | **Recently deleted (30 days).** When signed in, deleting a journal, entry, photo, video or recording hides it instead of wiping it. Settings → **Recently deleted** lists deleted journals and entries for 30 days with **Restore** (back on every device at the next sync) and **Delete now**. The journal's owner and its Can edit people can restore entries; only the owner can restore a journal. A restored journal is not shared again automatically. After 30 days the nightly job deletes them for good. Single photos removed from an entry that still exists aren't listed (the nightly backup covers them). The delete pop-ups say "You can bring it back from Settings → Recently deleted for 30 days" instead of "This cannot be undone" when signed in. | [#PRNUM](https://github.com/lycharp/PaulRemembers/pull/PRNUM) |
 | 2026-12-08 | **Business names for Place.** "Use my location" still fills in the area straight away, then shows **Where are you?**: named places within about 100 m (300 m if almost nothing is that close), closest first, with what each is and how far, and the area at the bottom. Selecting one fills Place as "Business, City" (e.g. "Tim Hortons, Toronto"). Business names come from OpenStreetMap's free Overpass service (Google's list needs a billing account, so not used); small or new businesses can be missing, and a computer's location can be far off. | [#88](https://github.com/lycharp/PaulRemembers/pull/88) |
 | 2026-12-06 | **More reactions (22).** Added 🙏 🥰 🎉 👏 🤗 🔥 😍 🤔 🧚 🍺 🍷 🏖️ 🌅 (sunset) 🌄 (sunrise) 💃 🎶 after the first six ❤️ 😂 😮 😢 👍 👎. The choices stay on one line: when they don't all fit (phones), the line scrolls sideways and round **‹ ›** arrow buttons show at each end that has more (swipe, or select an arrow). Paul chose arrows over a fade. | [#87](https://github.com/lycharp/PaulRemembers/pull/87) |
 | 2026-12-06 | The **Open Account Settings** button in the "What's new" pop-up gets a thin outline so it clearly looks like a button (it looked like plain text). Done stays solid purple. | [#86](https://github.com/lycharp/PaulRemembers/pull/86) |
@@ -110,7 +112,7 @@ Newest first.
 | 2026-12-05 | Opening a shared journal straight away the first time someone invited opens the app. | Paul chose to show the shared journals on the empty page instead ([#84](https://github.com/lycharp/PaulRemembers/pull/84)). |
 | 2026-11-16 | "Speak to write" microphone button. | Paul decided to drop it ([#44](https://github.com/lycharp/PaulRemembers/pull/44)). |
 | 2026-11-11 | Link preview cards. | They needed an outside service. The short 🔗 label is simpler and works offline. |
-| 2026-11-10 | Keeping deleted journals for 7 days. | The 7 daily backups already cover it. |
+| 2026-11-10 | Keeping deleted journals for 7 days. | The 7 daily backups already cover it. (Changed 2026-12-13: deleted things now wait 30 days in Recently deleted, [#PRNUM](https://github.com/lycharp/PaulRemembers/pull/PRNUM).) |
 | 2026-11-10 | Showing the full folder path in the backup log. | Browsers only tell a website the folder's name. |
 | 2026-11-18 | Deleting accounts from the Admin page. | Block is enough, and it deletes nothing. |
 

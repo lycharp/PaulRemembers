@@ -6,6 +6,7 @@ import { sha256 } from '../util';
 import { PoquitoBadge } from './About';
 import { useAdmin } from '../cloud/admin';
 import { EraseCard } from './EraseCard';
+import { RecentlyDeletedCard } from './RecentlyDeleted';
 import { InstallCard } from './Install';
 import { BackupCard } from './BackupCard';
 import { askSure } from './Confirm';
@@ -41,6 +42,7 @@ export function Settings() {
 
       <InstallCard />
 
+      <RecentlyDeletedCard />
       <EraseCard />
 
       <section className="card pad">

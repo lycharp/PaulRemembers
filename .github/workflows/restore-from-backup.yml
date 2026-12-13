@@ -1,0 +1,92 @@
+name: Restore from nightly backup
+
+# Run by hand (Actions → Restore from nightly backup → Run workflow).
+# Takes one night's backup and puts everything from it that is deleted now
+# (and, if chosen, the earlier version of entries changed since) into
+# Settings → Recently deleted, marked "From the backup of <date>". Photos,
+# videos and recordings that storage no longer has are put back first.
+# Nothing in anyone's journal changes until its owner presses Restore there.
+# The log shows only counts, never titles or words (this repo's logs are public).
+
+on:
+  workflow_dispatch:
+    inputs:
+      night:
+        description: 'Which night (YYYY-MM-DD, as listed by the nightly backup). Leave empty for the latest.'
+        required: false
+        default: ''
+      include_changed:
+        description: 'Also offer the earlier version of entries that were changed since that night'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+  SUPABASE_S3_REGION: ${{ secrets.SUPABASE_S3_REGION }}
+  SUPABASE_S3_KEY_ID: ${{ secrets.SUPABASE_S3_KEY_ID }}
+  SUPABASE_S3_SECRET: ${{ secrets.SUPABASE_S3_SECRET }}
+  B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+  B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+  B2_BUCKET: ${{ secrets.B2_BUCKET }}
+  BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+  PSQL: psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse
+  NIGHT_INPUT: ${{ inputs.night }}
+  INCLUDE_CHANGED: ${{ inputs.include_changed }}
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up
+        id: setup
+        run: |
+          scripts/backup/setup.sh
+          grep -q 'skip=true' "$GITHUB_OUTPUT" && { echo "::error::Backups are not set up yet. See docs/BACKUPS.md."; exit 1; } || true
+
+      - name: Fetch that night's copy
+        run: |
+          set -euo pipefail
+          echo "Nights in the backup: $(rclone lsf safe:db --dirs-only | tr -d / | sort | tr '\n' ' ')"
+          night="$NIGHT_INPUT"
+          [ -n "$night" ] || night=$(rclone lsf safe:db --dirs-only | tr -d / | sort | tail -1)
+          [[ "$night" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::Night must look like 2026-12-13."; exit 1; }
+          echo "NIGHT=$night" >> "$GITHUB_ENV"
+          rclone copy "safe:db/$night/app-tables.tsv.gz" . || true
+          [ -f app-tables.tsv.gz ] || { echo "::error::There is no backup for $night."; exit 1; }
+          gunzip app-tables.tsv.gz
+          echo "Using the backup of $night: $(wc -l < app-tables.tsv) rows"
+          $PSQL "$SUPABASE_DB_URL" -c "delete from public.backup_stage" -c "\copy public.backup_stage(kind, row) from 'app-tables.tsv'"
+
+      - name: Put back missing photos, videos and recordings
+        run: |
+          set -euo pipefail
+          missing() { $PSQL -At "$SUPABASE_DB_URL" -c "select * from public.backup_files_missing()"; }
+          missing > need.txt
+          echo "Files to put back: $(grep -c . need.txt || true)"
+          [ -s need.txt ] || exit 0
+          # Files still in the backup now…
+          rclone copy safe:files supa:media --files-from need.txt --no-traverse || true
+          missing > need.txt
+          [ -s need.txt ] || exit 0
+          # …then ones that were removed from it since, as they were at the end of that night.
+          rclone copy safe:files supa:media --files-from need.txt --no-traverse --b2-version-at "$NIGHT 23:59:59" || true
+          missing > need.txt
+          if [ -s need.txt ]; then echo "::warning::$(grep -c . need.txt) files could not be found in the backup; those photos or recordings won't come back."; fi
+
+      - name: Put it in Recently deleted
+        run: |
+          set -euo pipefail
+          [ "$INCLUDE_CHANGED" = "true" ] && changed=true || changed=false
+          result=$($PSQL -At "$SUPABASE_DB_URL" -c "select public.stage_backup('$NIGHT'::date, $changed)")
+          echo "$result."
+          echo "::notice::$result. Open the app → Settings → Recently deleted to choose what to bring back."
