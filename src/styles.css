@@ -1003,3 +1003,4 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .shares-toggle .fold-chev { font-size: 1.1rem; color: var(--accent); }
 .shares-toggle[aria-expanded='true'] .fold-chev { transform: rotate(90deg); }
 @media (max-width: 760px) { .shares-toggle { margin-left: 0; } }
+.fold-link { display: block; text-decoration: none; color: inherit; }

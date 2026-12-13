@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { readTextSize, setTextSize, TEXT_SIZES, type TextSize } from '../textSize';
 import { db, getSetting, setSetting } from '../db';
 import { sha256 } from '../util';
@@ -12,18 +12,17 @@ import { InstallCard } from './Install';
 import { BackupCard } from './BackupCard';
 import { askSure } from './Confirm';
 import { MyJournalsCard, SharedJournalsCard } from './MyJournals';
-import { Icon, type IconName } from './Icon';
 
-/** A card that opens another page (V5: Insights from Account, Import from Settings). */
-export function LinkCard({ href, icon, title, text }: { href: string; icon: IconName; title: string; text: string }) {
+/** A one-line card that opens another page (Import, Insights, Admin), looking like the folded sections. */
+export function LinkCard({ href, title }: { href: string; title: ReactNode }) {
   return (
-    <a className="card pad admin-link" href={href}>
-      <Icon name={icon} className="link-card-icon" />
-      <span className="grow">
-        <h3 style={{ margin: 0 }}>{title}</h3>
-        <span className="muted small">{text}</span>
-      </span>
-      <span aria-hidden>›</span>
+    <a className="card pad fold fold-link" href={href}>
+      <h3 className="fold-title">
+        <span className="fold-head">
+          <span className="fold-name">{title}</span>
+          <span className="fold-chev" aria-hidden>›</span>
+        </span>
+      </h3>
     </a>
   );
 }
@@ -39,7 +38,7 @@ export function Settings() {
       <SharedJournalsCard />
 
       <BackupCard />
-      <LinkCard href="#/import" icon="import" title="Import" text="Bring in entries exported from Apple's Journal app on your iPhone. Entries you already have are skipped." />
+      <LinkCard href="#/import" title="Import" />
 
       <InstallCard />
 
@@ -92,15 +91,7 @@ export function LockCard({ onLock }: { onLock: () => void }) {
 function AdminLinkCard() {
   const { admin, waiting } = useAdmin();
   if (!admin) return null;
-  return (
-    <a className="card pad admin-link" href="#/admin">
-      <span className="grow">
-        <h3 style={{ margin: 0 }}>Admin {waiting > 0 && <span className="count-dot">{waiting}</span>}</h3>
-        <span className="muted small">People, invites, sharing and usage. Only admins see this.</span>
-      </span>
-      <span aria-hidden>›</span>
-    </a>
-  );
+  return <LinkCard href="#/admin" title={<>Admin {waiting > 0 && <span className="count-dot">{waiting}</span>}</>} />;
 }
 
 type Theme = 'auto' | 'light' | 'dark';

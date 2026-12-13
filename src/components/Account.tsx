@@ -19,7 +19,7 @@ export function Account({ onLock }: { onLock: () => void }) {
       <AppearanceCard />
       <TextSizeCard />
       <LockCard onLock={onLock} />
-      <LinkCard href="#/insights" icon="insights" title="Insights" text={'Your writing streaks, "On this day" memories from past years, and the places you have been.'} />
+      <LinkCard href="#/insights" title="Insights" />
     </>
   );
   if (!cloud.configured) {
