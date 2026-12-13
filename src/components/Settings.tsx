@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { readTextSize, setTextSize, TEXT_SIZES, type TextSize } from '../textSize';
 import { db, getSetting, setSetting } from '../db';
 import { sha256 } from '../util';
-import { PoquitoBadge } from './About';
+import { APP_VERSION, PoquitoBadge } from './About';
+import { Fold } from './Fold';
 import { useAdmin } from '../cloud/admin';
 import { EraseCard } from './EraseCard';
 import { RecentlyDeletedCard } from './RecentlyDeleted';
@@ -45,10 +46,9 @@ export function Settings() {
       <RecentlyDeletedCard />
       <EraseCard />
 
-      <section className="card pad">
-        <h3>About</h3>
+      <Fold id="about" title="About" summary={`Version ${APP_VERSION}`}>
         <PoquitoBadge />
-      </section>
+      </Fold>
     </div>
   );
 }
@@ -68,8 +68,7 @@ export function LockCard({ onLock }: { onLock: () => void }) {
   };
 
   return (
-    <section className="card pad">
-      <h3>Lock</h3>
+    <Fold id="lock" title="Lock" summary={hasPass === undefined ? undefined : hasPass ? 'On' : 'Off'}>
       <p className="muted">Ask for a passcode when Paul Remembers opens on this device. It covers all your journals. This keeps casual eyes out; it does not encrypt the data.</p>
       <div className="row">
         <button className="btn" onClick={setPasscode}>{hasPass ? 'Change passcode' : 'Set passcode'}</button>
@@ -85,7 +84,7 @@ export function LockCard({ onLock }: { onLock: () => void }) {
         )}
       </div>
       {msg && <div className="notice ok">{msg}</div>}
-    </section>
+    </Fold>
   );
 }
 
@@ -105,18 +104,20 @@ function AdminLinkCard() {
 }
 
 type Theme = 'auto' | 'light' | 'dark';
+const THEMES: [Theme, string][] = [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
+
+function readTheme(): Theme {
+  try {
+    const t = localStorage.getItem('pr.theme');
+    return t === 'light' || t === 'dark' ? t : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 
 /** The Automatic / Light / Dark buttons. Saved on this device only. Also used in the "What's new" pop-up. */
-export function ThemeChoices() {
-  const read = (): Theme => {
-    try {
-      const t = localStorage.getItem('pr.theme');
-      return t === 'light' || t === 'dark' ? t : 'auto';
-    } catch {
-      return 'auto';
-    }
-  };
-  const [theme, setTheme] = useState<Theme>(read);
+export function ThemeChoices({ onChange }: { onChange?: (t: Theme) => void } = {}) {
+  const [theme, setTheme] = useState<Theme>(readTheme);
   const pick = (t: Theme) => {
     setTheme(t);
     try {
@@ -127,11 +128,11 @@ export function ThemeChoices() {
     }
     if (t === 'auto') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = t;
+    onChange?.(t);
   };
-  const options: [Theme, string][] = [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
   return (
     <div className="chips" role="radiogroup" aria-label="Appearance">
-      {options.map(([t, name]) => (
+      {THEMES.map(([t, name]) => (
         <button key={t} role="radio" aria-checked={theme === t} className={`chip ${theme === t ? 'on' : ''}`} onClick={() => pick(t)}>{name}</button>
       ))}
     </div>
@@ -140,21 +141,22 @@ export function ThemeChoices() {
 
 /** Light, Dark or Automatic (follows the phone or computer). Saved on this device only. */
 export function AppearanceCard() {
+  const [theme, setTheme] = useState<Theme>(readTheme);
   return (
-    <section className="card pad">
-      <h3>Appearance</h3>
+    <Fold id="appearance" title="Appearance" summary={THEMES.find(([t]) => t === theme)?.[1]}>
       <p className="muted">Automatic matches your phone or computer. This is saved on this device only.</p>
-      <ThemeChoices />
-    </section>
+      <ThemeChoices onChange={setTheme} />
+    </Fold>
   );
 }
 
 /** The Automatic / Normal / Large / Larger / Largest buttons. Also used in the "What's new" pop-up. */
-export function TextSizeChoices() {
+export function TextSizeChoices({ onChange }: { onChange?: (t: TextSize) => void } = {}) {
   const [size, setSize] = useState<TextSize>(readTextSize);
   const pick = (t: TextSize) => {
     setSize(t);
     setTextSize(t);
+    onChange?.(t);
   };
   return (
     <div className="chips" role="radiogroup" aria-label="Text size">
@@ -167,11 +169,11 @@ export function TextSizeChoices() {
 
 /** Automatic (follows the iPhone's text size), Normal, Large, Larger or Largest. Saved on this device only. */
 export function TextSizeCard() {
+  const [size, setSize] = useState<TextSize>(readTextSize);
   return (
-    <section className="card pad">
-      <h3>Text size</h3>
+    <Fold id="text-size" title="Text size" summary={TEXT_SIZES.find(([t]) => t === size)?.[1]}>
       <p className="muted">Makes words and buttons bigger. Automatic follows the text size on your iPhone or iPad. This is saved on this device only.</p>
-      <TextSizeChoices />
-    </section>
+      <TextSizeChoices onChange={setSize} />
+    </Fold>
   );
 }

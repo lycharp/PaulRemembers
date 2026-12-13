@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { accountLabel, backupFileName, buildBackup, canSaveAs, openBackup, restoreBackup, type BuiltBackup, type OpenedBackup, type Saved } from '../backup';
@@ -27,6 +28,8 @@ export function BackupCard() {
   const [usage, setUsage] = useState('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const count = useLiveQuery(() => db.entries.count(), []);
+  // The newest backup saved on this device, by hand or daily (0 = none yet).
+  const lastSaved = useLiveQuery(async () => Math.max((await getSetting<number>('lastBackup')) ?? 0, (await getSetting<number>('lastDailyBackup')) ?? 0), []);
 
   useEffect(() => {
     navigator.storage?.estimate?.().then((e) => setUsage(`${((e.usage ?? 0) / 1e6).toFixed(1)} MB used`));
@@ -75,8 +78,7 @@ export function BackupCard() {
   };
 
   return (
-    <section className="card pad" id="backup">
-      <h3>Backup</h3>
+    <Fold id="backup" title="Backup" summary={lastSaved === undefined ? undefined : lastSaved ? `Last saved ${new Date(lastSaved).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : 'No backup on this device yet'}>
       <p className="muted">{cloud.user ? 'Your journal is saved on this computer and in your account online. A backup file is an extra copy you control.' : 'Your journal is saved in this browser on this computer. Download a backup now and then, so you have a copy if the browser data is ever cleared.'}</p>
       <p className="muted small">We suggest a backup at least once a week. If this device goes a week without one, the app reminds you.</p>
       <div className="row">
@@ -104,7 +106,7 @@ export function BackupCard() {
       <BackupLog />
 
       {opened && <RestoreDialog backup={opened} onClose={() => setOpened(null)} onDone={(m) => (setOpened(null), setMsg(m))} />}
-    </section>
+    </Fold>
   );
 }
 

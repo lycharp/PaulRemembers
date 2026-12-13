@@ -1,3 +1,4 @@
+import { openSection } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import type { BackupLogItem } from '../autoBackup';
@@ -62,6 +63,7 @@ export function BackupReminder() {
   if (now - since < REMIND_AFTER_DAYS * DAY || now < info.later) return null;
 
   const openBackup = () => {
+    openSection('backup');
     go('/settings');
     setTimeout(() => document.getElementById('backup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
   };

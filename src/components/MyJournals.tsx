@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { createJournal, db, isOwnJournal, JOURNAL_COLORS, updateJournal, type Journal } from '../db';
@@ -46,8 +47,7 @@ export function MyJournalsCard() {
   const shareable = journals.filter((j) => !j.system);
 
   return (
-    <section className="card pad">
-      <h3>My Journals</h3>
+    <Fold id="my-journals" title="My Journals" summary={`${journals.length} ${journals.length === 1 ? 'journal' : 'journals'}`}>
       <p className="muted">Keep separate journals, like Personal, Travel or Family. Every entry belongs to one journal; you can move an entry by editing it.{canShare && ' The people you share a journal with are listed under it.'}</p>
       <ul className="journal-manage">
         {journals.map((j) => (
@@ -76,7 +76,7 @@ export function MyJournalsCard() {
       {sharing !== undefined && (
         <ShareJournalDialog journals={shareable} initial={sharing || undefined} onClose={() => setSharing(undefined)} />
       )}
-    </section>
+    </Fold>
   );
 }
 
@@ -104,8 +104,7 @@ export function SharedJournalsCard() {
   };
 
   return (
-    <section className="card pad">
-      <h3>Shared Journals</h3>
+    <Fold id="shared-journals" title="Shared Journals" summary={shared.length ? `${shared.length} ${shared.length === 1 ? 'journal' : 'journals'}` : 'None yet'}>
       {shared.length === 0 ? (
         <p className="muted">When someone shares a journal with you, it shows up here and in your list of journals.</p>
       ) : (
@@ -135,6 +134,6 @@ export function SharedJournalsCard() {
         </>
       )}
       {msg && <p className="small">{msg}</p>}
-    </section>
+    </Fold>
   );
 }

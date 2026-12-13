@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { JOURNAL_COLORS, type Entry, type Journal } from '../db';
 import { signOut, useCloud } from '../cloud/cloud';
@@ -154,18 +155,15 @@ export function ProfileCard({ required }: { required?: boolean }) {
     }
   };
 
-  return (
-    <section className={`card pad ${required ? 'profile-required' : ''}`}>
+  const body = (
+    <>
       {required ? (
         <>
           <h2>Welcome! Pick your name and icon</h2>
           <p className="muted">In shared journals, each entry shows the icons of everyone who wrote or changed it, so people know who wrote what. Type your name, select an icon, then press Save. You can change them any time in Account.</p>
         </>
       ) : (
-        <>
-          <h3>Your name and icon</h3>
-          <p className="muted">In shared journals, each entry shows the icons of everyone who wrote or changed it, in order. Pick how you appear.</p>
-        </>
+        <p className="muted">In shared journals, each entry shows the icons of everyone who wrote or changed it, in order. Pick how you appear.</p>
       )}
       <div className="profile-preview">
         {required && !shownIcon ? <span className="person-icon big no-icon" aria-label="No icon yet" role="img">?</span> : <PersonIcon id={user.id} person={preview} size="big" />}
@@ -197,6 +195,13 @@ export function ProfileCard({ required }: { required?: boolean }) {
       </div>
       {msg && <p className="small">{msg}</p>}
       {required && <p className="small"><button className="link" onClick={() => void signOut(true)}>Sign out</button></p>}
-    </section>
+    </>
+  );
+  if (required) return <section className="card pad profile-required">{body}</section>;
+  const saved: Person = { id: user.id, email: user.email, name: me?.name, icon: me?.icon ?? defaultIcon(user.id) };
+  return (
+    <Fold id="profile" title="Your name and icon" summary={<span className="member-person"><PersonIcon id={user.id} person={saved} /> {me?.name || ''}</span>}>
+      {body}
+    </Fold>
   );
 }

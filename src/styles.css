@@ -975,3 +975,31 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 /* On a computer the journal list is a small menu under the name. */
 .menu-backdrop { background: transparent; display: block; }
 .sheet.journal-menu { position: fixed; width: 320px; max-width: calc(100vw - 16px); border-radius: 14px; border: 1px solid var(--line); padding: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+
+/* Settings and Account sections fold down to one line (title, summary, arrow). */
+.card.pad.fold { padding-top: 0; padding-bottom: 0; margin-bottom: 10px; }
+.card.pad.fold.open { padding-bottom: 18px; margin-bottom: 16px; }
+.fold-title { margin: 0; }
+.fold-head {
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: calc(100% + 40px); margin: 0 -20px;
+  padding: 16px 20px; background: none; border: 0; border-radius: var(--radius); font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.fold-name { flex: 1; min-width: 0; }
+.fold-sum { color: var(--muted); font-size: 0.85rem; font-weight: 400; text-align: right; }
+.fold-sum .error-text { font-weight: 600; }
+.fold-chev { display: inline-block; width: 1em; text-align: center; font-size: 1.35rem; font-weight: 400; color: var(--muted); transition: transform 0.2s; }
+.fold.open > .fold-title .fold-chev { transform: rotate(90deg); }
+.fold.open > .fold-title .fold-head { padding-bottom: 10px; }
+@media (max-width: 760px) {
+  .card.pad.fold.open { padding-bottom: 14px; }
+  .fold-head { width: calc(100% + 28px); margin: 0 -14px; padding: 14px; }
+}
+
+/* My Journals: the people a journal is shared with fold under "Shared with N people". */
+.shares-toggle {
+  display: flex; align-items: center; gap: 6px; margin: 2px 0 0 34px; padding: 6px 0; background: none; border: 0;
+  color: var(--accent); font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.shares-toggle .fold-chev { font-size: 1.1rem; color: var(--accent); }
+.shares-toggle[aria-expanded='true'] .fold-chev { transform: rotate(90deg); }
+@media (max-width: 760px) { .shares-toggle { margin-left: 0; } }

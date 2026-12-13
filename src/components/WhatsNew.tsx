@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { getSetting } from '../db';
 import { go } from '../util';
 import { Dialog } from './Sharing';
+import { openSection } from './Fold';
 import { TextSizeChoices, ThemeChoices } from './Settings';
 import { useTourOpen } from './Tour';
 
@@ -10,7 +11,7 @@ import { useTourOpen } from './Tour';
  * (so everyone sees it again, including people who chose "Don't show this
  * again" for the old one) and change the words below.
  */
-const NEWS: { id: string; title: string; body: ReactNode; button?: { label: string; href: string } } = {
+const NEWS: { id: string; title: string; body: ReactNode; button?: { label: string; href: string; opens?: string } } = {
   id: 'appearance-2026-12',
   title: 'New: make it look your way ✨',
   body: (
@@ -23,7 +24,7 @@ const NEWS: { id: string; title: string; body: ReactNode; button?: { label: stri
       <p className="muted">You can change these any time on the Account page, under Appearance.</p>
     </>
   ),
-  button: { label: 'Open Account Settings', href: '/account' },
+  button: { label: 'Open Account Settings', href: '/account', opens: 'appearance' },
 };
 
 const hiddenKey = `pr.newsHidden.${NEWS.id}`;
@@ -90,7 +91,7 @@ export function WhatsNew({ ready }: { ready: boolean }) {
       <div className="row">
         <button type="button" className="btn primary" onClick={close}>Done</button>
         {NEWS.button && (
-          <button type="button" className="btn" onClick={() => { close(); go(NEWS.button!.href); }}>{NEWS.button.label}</button>
+          <button type="button" className="btn" onClick={() => { close(); if (NEWS.button!.opens) openSection(NEWS.button!.opens); go(NEWS.button!.href); }}>{NEWS.button.label}</button>
         )}
       </div>
     </Dialog>

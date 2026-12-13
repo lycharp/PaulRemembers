@@ -1,3 +1,4 @@
+import { useFold } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -351,60 +352,72 @@ export function JournalShares({ journal }: { journal: LocalJournal }) {
     await reload();
   };
   const asked = requests.filter((r) => !members?.some((m) => m.email === r.email));
+  // The people fold under "Shared with N people" (opens by itself for someone just added).
+  const [open, toggle] = useFold(`shares-${journal.id}`, !!justAdded);
   if (!members?.length && !asked.length && !msg) return null;
+  const n = (members?.length ?? 0) + asked.length;
 
   return (
-    <div className="journal-shares">
-      {members && members.length > 0 && (
-        <ul className="plain">
-          {members.map((m) => (
-            <li key={m.email} className="row">
-              <span className="grow">
-                <MemberPerson person={byEmail.get(m.email.toLowerCase())} />
-                {m.email}{' '}
-                {m.opened_at !== undefined && (m.opened_at
-                  ? <span className="pill ok" title={`First opened ${new Date(m.opened_at).toLocaleDateString()}`}>Opened</span>
-                  : <span className="pill wait">Not opened yet</span>)}
-                {sent[m.email] && <span className="muted small"> · {sent[m.email]}{/…$|not sent/.test(sent[m.email]) ? '' : ' ✓'}</span>}
-              </span>
-              <select className="text-input small-select" value={m.role} aria-label={`What ${m.email} can do`}
-                onChange={(e) => switchRole(m, e.target.value as Member['role'])}>
-                <option value="viewer">Can read</option>
-                <option value="editor">Can edit</option>
-              </select>
-              <SendInvite to={m.email} journalId={journal.id} label="Send again" autoSend={justAdded === m.email} onAutoSent={() => setJustAdded(undefined)}
-                onSent={(where) => setSent((all) => ({ ...all, [m.email]: where }))}
-                mail={() => journalInvite(`${myName || ownerName} · ${journal.name}`, m.email, m.role, myName, byEmail.has(m.email.toLowerCase()))} />
-              <button className="btn small ghost danger" onClick={async () => {
-                if (!(await askSure({
-                  message: <>Stop sharing “{journal.name}” with <strong>{m.email}</strong>? They will no longer see it or anything in it.</>,
-                  yes: 'Yes, remove',
-                  note: 'To let them back in, you would share it with them again.',
-                }))) return;
-                await removeMember(journal.id, m.email).catch((err) => setMsg(errText(err)));
-                await reload();
-              }}>Remove</button>
-            </li>
-          ))}
-        </ul>
+    <>
+      {n > 0 && (
+        <button type="button" className="shares-toggle" aria-expanded={open} onClick={toggle}>
+          <span className="fold-chev" aria-hidden>›</span> Shared with {n} {n === 1 ? 'person' : 'people'}
+        </button>
       )}
-      {asked.length > 0 && (
-        <ul className="plain">
-          {asked.map((r) => (
-            <li key={r.email} className="row">
-              <span className="grow">
-                {r.email} <span className="muted small">· {r.role === 'editor' ? 'can edit' : 'can read'}</span>{' '}
-                {r.status === 'waiting' ? <span className="pill wait">Waiting for Paul</span> : <span className="pill no">Declined</span>}
-              </span>
-              {r.status === 'waiting'
-                ? <button className="btn small ghost danger" onClick={() => clear(r)}>Cancel request</button>
-                : <button className="btn small ghost" onClick={() => clear(r)}>OK</button>}
-            </li>
-          ))}
-        </ul>
+      {open && n > 0 && (
+        <div className="journal-shares">
+          {members && members.length > 0 && (
+            <ul className="plain">
+              {members.map((m) => (
+                <li key={m.email} className="row">
+                  <span className="grow">
+                    <MemberPerson person={byEmail.get(m.email.toLowerCase())} />
+                    {m.email}{' '}
+                    {m.opened_at !== undefined && (m.opened_at
+                      ? <span className="pill ok" title={`First opened ${new Date(m.opened_at).toLocaleDateString()}`}>Opened</span>
+                      : <span className="pill wait">Not opened yet</span>)}
+                    {sent[m.email] && <span className="muted small"> · {sent[m.email]}{/…$|not sent/.test(sent[m.email]) ? '' : ' ✓'}</span>}
+                  </span>
+                  <select className="text-input small-select" value={m.role} aria-label={`What ${m.email} can do`}
+                    onChange={(e) => switchRole(m, e.target.value as Member['role'])}>
+                    <option value="viewer">Can read</option>
+                    <option value="editor">Can edit</option>
+                  </select>
+                  <SendInvite to={m.email} journalId={journal.id} label="Send again" autoSend={justAdded === m.email} onAutoSent={() => setJustAdded(undefined)}
+                    onSent={(where) => setSent((all) => ({ ...all, [m.email]: where }))}
+                    mail={() => journalInvite(`${myName || ownerName} · ${journal.name}`, m.email, m.role, myName, byEmail.has(m.email.toLowerCase()))} />
+                  <button className="btn small ghost danger" onClick={async () => {
+                    if (!(await askSure({
+                      message: <>Stop sharing “{journal.name}” with <strong>{m.email}</strong>? They will no longer see it or anything in it.</>,
+                      yes: 'Yes, remove',
+                      note: 'To let them back in, you would share it with them again.',
+                    }))) return;
+                    await removeMember(journal.id, m.email).catch((err) => setMsg(errText(err)));
+                    await reload();
+                  }}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {asked.length > 0 && (
+            <ul className="plain">
+              {asked.map((r) => (
+                <li key={r.email} className="row">
+                  <span className="grow">
+                    {r.email} <span className="muted small">· {r.role === 'editor' ? 'can edit' : 'can read'}</span>{' '}
+                    {r.status === 'waiting' ? <span className="pill wait">Waiting for Paul</span> : <span className="pill no">Declined</span>}
+                  </span>
+                  {r.status === 'waiting'
+                    ? <button className="btn small ghost danger" onClick={() => clear(r)}>Cancel request</button>
+                    : <button className="btn small ghost" onClick={() => clear(r)}>OK</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {msg && <p className="small">{msg}</p>}
-    </div>
+    </>
   );
 }
 

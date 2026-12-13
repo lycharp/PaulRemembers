@@ -1,3 +1,4 @@
+import { Fold } from './Fold';
 import { isIPhoneOrIPad } from './IosSaveTip';
 
 /** How to install the journal as an app on Windows, Mac, iPhone, iPad and Android. */
@@ -71,10 +72,9 @@ export function InstallSteps() {
 
 export function InstallCard() {
   return (
-    <section className="card pad">
-      <h3>Install</h3>
+    <Fold id="install" title="Install">
       <p className="muted">Install the journal so it opens like a normal app and works offline. Sign in with the same account on each device to see your journals everywhere.</p>
       <InstallSteps />
-    </section>
+    </Fold>
   );
 }
