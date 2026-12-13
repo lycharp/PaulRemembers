@@ -1,0 +1,109 @@
+name: Nightly backup
+
+# Every night: copies the whole online database and every photo, video and
+# voice recording to a private Backblaze B2 bucket, encrypted with
+# BACKUP_PASSWORD. B2 keeps the old copy of any file that changes or goes
+# away for 30 days (a lifecycle rule on the bucket), and database copies are
+# kept for 30 nights. Then it empties Recently deleted of anything older than
+# 30 days. Setup and how to bring things back: docs/BACKUPS.md.
+# If anything goes wrong the run fails and GitHub emails the repo owner.
+
+on:
+  schedule:
+    - cron: '30 8 * * *' # 2:30 AM in Chicago (GitHub may start it a little late)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+  SUPABASE_S3_REGION: ${{ secrets.SUPABASE_S3_REGION }}
+  SUPABASE_S3_KEY_ID: ${{ secrets.SUPABASE_S3_KEY_ID }}
+  SUPABASE_S3_SECRET: ${{ secrets.SUPABASE_S3_SECRET }}
+  B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+  B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+  B2_BUCKET: ${{ secrets.B2_BUCKET }}
+  BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+  # Never print a failing row's contents (this repo's logs are public).
+  PSQL: psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up
+        id: setup
+        run: scripts/backup/setup.sh
+
+      - uses: supabase/setup-cli@v1
+        if: steps.setup.outputs.skip == 'false'
+        with:
+          version: 3.6.0 # pinned so a new release can't change the commands below
+
+      - name: Copy the database
+        if: steps.setup.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          night=$(date -u +%F)
+          echo "NIGHT=$night" >> "$GITHUB_ENV"
+          mkdir -p out
+          # The full database, the way Supabase recommends, so it can be loaded into a new project.
+          # (Same commands as https://supabase.com/docs/guides/deployment/ci/backups)
+          supabase db dump --remote="$SUPABASE_DB_URL" -f out/roles.sql --role-only
+          supabase db dump --remote="$SUPABASE_DB_URL" -f out/schema.sql
+          supabase db dump --remote="$SUPABASE_DB_URL" -f out/data.sql --data-only --use-copy -x "storage.buckets_vectors" -x "storage.vector_indexes"
+          # The journals, entries and photo details on their own, for bringing back single things.
+          $PSQL "$SUPABASE_DB_URL" -c "\copy (select 'journal', to_jsonb(t) from public.journals t union all select 'entry', to_jsonb(t) from public.entries t union all select 'media', to_jsonb(t) from public.media t) to 'out/app-tables.tsv'"
+          rows=$(wc -l < out/app-tables.tsv)
+          echo "ROWS=$rows" >> "$GITHUB_ENV"
+          echo "Journals, entries and photo details: $rows rows"
+          gzip -9 out/*.sql out/app-tables.tsv
+          rclone copy out "safe:db/$night"
+          echo "Database copied to db/$night"
+
+      - name: Copy photos, videos and recordings
+        if: steps.setup.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          # Only new files are sent. A file that is gone from the app is hidden in B2
+          # and kept 30 more days. If an unusual number would go at once, stop and ask.
+          rclone sync supa:media safe:files --size-only --fast-list --transfers 8 --max-delete 1000 --stats-one-line --stats 5m
+          src=$(rclone size supa:media --json --fast-list)
+          dst=$(rclone size safe:files --json --fast-list)
+          echo "In the app: $(echo "$src" | jq .count) files. In the backup: $(echo "$dst" | jq .count) files."
+          [ "$(echo "$src" | jq .count)" = "$(echo "$dst" | jq .count)" ] || { echo "::error::The backup does not have the same number of files as the app."; exit 1; }
+
+      - name: Check the backup can be opened
+        if: steps.setup.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          got=$(rclone cat "safe:db/$NIGHT/app-tables.tsv.gz" | gunzip | wc -l)
+          [ "$got" = "$ROWS" ] || { echo "::error::Unlocking tonight's copy gave $got rows, expected $ROWS."; exit 1; }
+          for f in roles.sql.gz schema.sql.gz data.sql.gz; do rclone cat "safe:db/$NIGHT/$f" | gunzip | tail -c 1 > /dev/null; done
+          echo "Tonight's copy unlocks and reads back correctly."
+
+      - name: Remove database copies older than 30 nights
+        if: steps.setup.outputs.skip == 'false'
+        run: |
+          rclone delete safe:db --min-age 31d --b2-hard-delete
+          rclone rmdirs safe:db --leave-root
+          echo "Nights kept: $(rclone lsf safe:db --dirs-only | wc -l)"
+
+      - name: Empty Recently deleted of anything older than 30 days
+        if: steps.setup.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          ready=$($PSQL -At "$SUPABASE_DB_URL" -c "select to_regclass('public.trash') is not null")
+          if [ "$ready" != "t" ]; then echo "::warning::Recently deleted isn't in the online database yet (run supabase/setup.sql)."; exit 0; fi
+          $PSQL -At "$SUPABASE_DB_URL" -c "select * from public.trash_files_to_remove()" > old-files.txt
+          echo "Files whose 30 days are up: $(grep -c . old-files.txt || true)"
+          if [ -s old-files.txt ]; then rclone delete supa:media --files-from old-files.txt; fi
+          echo "Recently deleted items cleared: $($PSQL -At "$SUPABASE_DB_URL" -c "select public.empty_old_trash()")"

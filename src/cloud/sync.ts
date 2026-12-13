@@ -158,7 +158,8 @@ export async function push(sb: SupabaseClient, userId: string, onProgress?: (lef
     const now = Date.now();
     if (item.deleted) {
       const table = item.kind === 'journal' ? 'journals' : item.kind === 'entry' ? 'entries' : 'media';
-      if (item.kind === 'media' && item.entryId) await sb.storage.from('media').remove([`${item.entryId}/${item.id}`]);
+      // The file stays in storage for 30 days so the deletion can be undone (Settings → Recently deleted).
+      // The online database keeps a copy of the details; the nightly backup job removes both after that.
       const { error } = await sb.from(table).update({ deleted: true, data: {}, updated_at: now }).eq('id', item.id);
       if (error && !isDenied(error)) throw error;
       await done(item, error ? undefined : now);

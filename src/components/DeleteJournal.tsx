@@ -6,6 +6,7 @@ import { clearShares } from '../cloud/sharing';
 import { usePeople } from '../cloud/people';
 import { db, deleteJournal, deleteJournalsAndEntries, isSystemJournal, orphansJournal, ORPHANS_NAME, type Journal } from '../db';
 import { Dialog } from './Sharing';
+import { CanUndo } from './Confirm';
 import { IosSaveTip } from './IosSaveTip';
 import { BackupProgress, ReadyToSave, useBackupSaver } from './SaveBackup';
 
@@ -127,7 +128,7 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
         ) : (
           <p>The journal {name} will be deleted. Its {n} will move to “{targetName}”.{shared && ' People you shared it with will no longer see them.'}</p>
         )}
-        <p><strong>This cannot be undone.</strong></p>
+        {signedIn ? <p><CanUndo it={deleting && entries ? 'them' : 'it'} is={deleting && entries ? 'they are' : 'it is'} /></p> : <p><strong>This cannot be undone.</strong></p>}
       </div>
       {deleting && (
         <>

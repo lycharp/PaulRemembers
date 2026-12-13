@@ -444,6 +444,11 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .journal-manage li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 /* V5 My Journals: name line, then its buttons, then who it's shared with. */
 .jm-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* Settings → Recently deleted */
+.trash-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.trash-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.trash-list li:last-child { border-bottom: 0; }
+.trash-list .grow { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .jm-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 34px; }
 .journal-shares { margin: 4px 0 0 34px; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); }
 .journal-shares ul { margin: 0; }

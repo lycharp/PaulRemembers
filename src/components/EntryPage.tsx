@@ -16,7 +16,7 @@ import { Contributors } from './People';
 import { EntryReactions } from './Reactions';
 import { EntryComments } from './Comments';
 import { Loading } from './Loading';
-import { askSure } from './Confirm';
+import { askSure, CanUndo } from './Confirm';
 import { cloudUser } from '../cloud/cloud';
 import { noteOpened } from '../cloud/sharing';
 
@@ -390,7 +390,12 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
   }, [audioIds.length]);
 
   const remove = async () => {
-    if (!(await askSure({ message: 'Delete this entry, with its photos, videos and recordings?', yes: 'Yes, delete entry' }))) return;
+    const online = !!cloudUser();
+    if (!(await askSure({
+      message: 'Delete this entry, with its photos, videos and recordings?',
+      yes: 'Yes, delete entry',
+      ...(online ? { final: false, note: <CanUndo /> } : {}),
+    }))) return;
     await deleteEntry(draft.id);
     leave('/');
   };
