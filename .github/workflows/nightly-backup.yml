@@ -60,11 +60,12 @@ jobs:
           supabase db dump --remote="$SUPABASE_DB_URL" -f out/roles.sql --role-only
           supabase db dump --remote="$SUPABASE_DB_URL" -f out/schema.sql
           supabase db dump --remote="$SUPABASE_DB_URL" -f out/data.sql --data-only --use-copy -x "storage.buckets_vectors" -x "storage.vector_indexes"
-          # The journals, entries and photo details on their own, for bringing back single things.
-          $PSQL "$SUPABASE_DB_URL" -c "\copy (select 'journal', to_jsonb(t) from public.journals t union all select 'entry', to_jsonb(t) from public.entries t union all select 'media', to_jsonb(t) from public.media t) to 'out/app-tables.tsv'"
+          # Each journal's parts on their own, for bringing back single things:
+          # journals, entries, photo details, sharing, private links, comments and reactions.
+          $PSQL "$SUPABASE_DB_URL" -c "\copy (select 'journal', to_jsonb(t) from public.journals t union all select 'entry', to_jsonb(t) from public.entries t union all select 'media', to_jsonb(t) from public.media t union all select 'member', to_jsonb(t) from public.journal_members t union all select 'link', to_jsonb(t) from public.entry_shares t union all select 'comment', to_jsonb(t) from public.comments t union all select 'reaction', to_jsonb(t) from public.reactions t) to 'out/app-tables.tsv'"
           rows=$(wc -l < out/app-tables.tsv)
           echo "ROWS=$rows" >> "$GITHUB_ENV"
-          echo "Journals, entries and photo details: $rows rows"
+          echo "Journals, entries, photo details, sharing, comments and reactions: $rows rows"
           gzip -9 out/*.sql out/app-tables.tsv
           rclone copy out "safe:db/$night"
           echo "Database copied to db/$night"

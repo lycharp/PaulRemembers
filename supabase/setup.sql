@@ -889,3 +889,271 @@ begin
 end $$;
 revoke execute on function public.backup_files_missing() from public, anon, authenticated;
 revoke execute on function public.stage_backup(date, boolean) from public, anon, authenticated;
+
+-- ─── Version 6: a journal is restored whole ───────────────────────────────
+-- A journal's sharing (who it's shared with, and private entry links),
+-- comments and reactions belong to it. They go to Recently deleted and the
+-- nightly backup with it, and come back with it.
+
+-- Comments and reactions are no longer wiped when a journal stops being
+-- shared. They stay with their entries (hidden while the journal isn't
+-- shared) and go only when the entry is deleted for good.
+drop trigger if exists clear_reactions on public.journal_members;
+drop trigger if exists clear_comments on public.journal_members;
+
+-- What it carried besides its own row: {"members": [...], "links": [...]}.
+alter table public.trash add column if not exists extra jsonb not null default '{}';
+
+-- Sharing that ends is kept here for 30 days, so a journal deleted right after
+-- (the app stops sharing first) can bring it back.
+create table if not exists public.removed_shares (
+  kind       text not null check (kind in ('member', 'link')),
+  journal_id text,
+  entry_id   text,
+  row        jsonb not null,
+  removed_at timestamptz not null default now()
+);
+create index if not exists removed_shares_journal on public.removed_shares (journal_id, removed_at);
+create index if not exists removed_shares_entry on public.removed_shares (entry_id, removed_at);
+alter table public.removed_shares enable row level security;
+revoke all on public.removed_shares from anon, authenticated;
+
+create or replace function public.remember_removed_share() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_table_name = 'journal_members' then
+    insert into removed_shares (kind, journal_id, row) values ('member', old.journal_id, to_jsonb(old));
+  else
+    insert into removed_shares (kind, entry_id, journal_id, row)
+    values ('link', old.entry_id, (select journal_id from entries where id = old.entry_id), to_jsonb(old));
+  end if;
+  return null;
+end $$;
+drop trigger if exists remember_removed_share on public.journal_members;
+drop trigger if exists remember_removed_share on public.entry_shares;
+create trigger remember_removed_share after delete on public.journal_members for each row execute function public.remember_removed_share();
+create trigger remember_removed_share after delete on public.entry_shares    for each row execute function public.remember_removed_share();
+
+-- The sharing a journal has, or had until up to an hour before `at`.
+create or replace function public.journal_sharing(j text, at timestamptz) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'members', coalesce((select jsonb_agg(distinct x) from (
+        select to_jsonb(m) x from journal_members m where m.journal_id = j
+        union all
+        select r.row from removed_shares r where r.kind = 'member' and r.journal_id = j and r.removed_at >= at - interval '1 hour') s), '[]'),
+    'links', coalesce((select jsonb_agg(distinct x) from (
+        select to_jsonb(l) x from entry_shares l join entries e on e.id = l.entry_id where e.journal_id = j
+        union all
+        select r.row from removed_shares r where r.kind = 'link' and r.journal_id = j and r.removed_at >= at - interval '1 hour') s), '[]'))
+$$;
+revoke execute on function public.journal_sharing(text, timestamptz) from public, anon, authenticated;
+
+-- keep_in_trash, now also keeping a deleted journal's sharing.
+create or replace function public.keep_in_trash() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  k text := case tg_table_name when 'journals' then 'journal' when 'entries' then 'entry' else 'media' end;
+  o jsonb := to_jsonb(old);
+begin
+  if new.deleted and not old.deleted then
+    insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, extra)
+    values (k, old.id,
+            case k when 'journal' then old.id
+                   when 'entry' then o ->> 'journal_id'
+                   else (select journal_id from entries where id = o ->> 'entry_id') end,
+            o ->> 'entry_id', old.data, o ->> 'path', now(), auth.uid(),
+            case when k = 'journal' then journal_sharing(old.id, now()) else '{}' end)
+    on conflict (kind, id) do update
+      set journal_id = excluded.journal_id, entry_id = excluded.entry_id, data = excluded.data,
+          path = excluded.path, deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by,
+          from_backup = null, extra = excluded.extra;
+  elsif old.deleted and not new.deleted then
+    delete from trash where kind = k and id = old.id;
+  end if;
+  return new;
+end $$;
+
+-- Put a journal's sharing back: the same people with the same Can read / Can
+-- edit, and its private entry links. Anyone shared with it since keeps theirs.
+create or replace function public.restore_sharing(j text, extra jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into journal_members (journal_id, email, role, added_at, opened_at)
+    select j, lower(m ->> 'email'), coalesce(m ->> 'role', 'viewer'),
+           coalesce((m ->> 'added_at')::timestamptz, now()), (m ->> 'opened_at')::timestamptz
+      from jsonb_array_elements(coalesce(extra -> 'members', '[]')) m
+     where m ->> 'email' is not null
+    on conflict (journal_id, email) do nothing;
+  insert into entry_shares (token, entry_id, created_by, created_at)
+    select l ->> 'token', l ->> 'entry_id', (l ->> 'created_by')::uuid, coalesce((l ->> 'created_at')::timestamptz, now())
+      from jsonb_array_elements(coalesce(extra -> 'links', '[]')) l
+     where exists (select 1 from entries e where e.id = l ->> 'entry_id' and e.journal_id = j)
+    on conflict (token) do nothing;
+end $$;
+revoke execute on function public.restore_sharing(text, jsonb) from public, anon, authenticated;
+
+create or replace function public.restore_deleted(k text, i text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t trash; e record;
+begin
+  select * into t from trash where kind = k and id = i and deleted_at > now() - interval '30 days';
+  if not found then raise exception 'It is no longer in Recently deleted.'; end if;
+  if k = 'journal' then
+    if journal_role(i) is distinct from 'owner' then raise exception 'Only the journal''s owner can bring it back.'; end if;
+    update journals set data = t.data, deleted = false, updated_at = now_ms() where id = i;
+    delete from trash where kind = 'journal' and id = i;
+    -- Its entries that went with it (deleted up to an hour before it, or after).
+    for e in select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour' loop
+      perform restore_entry_row(e.id);
+    end loop;
+    -- Then its sharing (after the entries, so their private links find them).
+    perform restore_sharing(i, t.extra);
+  elsif k = 'entry' then
+    if coalesce(journal_role(t.journal_id), '') not in ('owner', 'editor') then raise exception 'You can''t change that journal.'; end if;
+    if exists (select 1 from journals where id = t.journal_id and deleted) then
+      if journal_role(t.journal_id) <> 'owner' then raise exception 'Its journal was deleted.'; end if;
+      update journals set data = coalesce((select data from trash where kind = 'journal' and id = t.journal_id), data),
+                          deleted = false, updated_at = now_ms() where id = t.journal_id;
+    end if;
+    perform restore_entry_row(i);
+  else
+    raise exception 'Only journals and entries can be brought back here.';
+  end if;
+end $$;
+revoke execute on function public.restore_deleted(text, text) from public, anon;
+grant execute on function public.restore_deleted(text, text) to authenticated;
+
+-- Comments and reactions on entries that are deleted for good.
+create or replace function public.forget_entry_talk(ids text[]) returns void
+language sql security definer set search_path = public as $$
+  delete from comments where entry_id = any(ids) and exists (select 1 from entries e where e.id = entry_id and e.deleted);
+  delete from reactions where entry_id = any(ids) and exists (select 1 from entries e where e.id = entry_id and e.deleted);
+$$;
+revoke execute on function public.forget_entry_talk(text[]) from public, anon, authenticated;
+
+create or replace function public.erase_deleted(k text, i text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t trash; entry_ids text[];
+begin
+  select * into t from trash where kind = k and id = i;
+  if not found then return; end if;
+  if (k = 'journal' and journal_role(i) is distinct from 'owner')
+     or (k <> 'journal' and coalesce(journal_role(t.journal_id), '') not in ('owner', 'editor')) then
+    raise exception 'You can''t change that journal.';
+  end if;
+  entry_ids := case k when 'journal' then array(select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour')
+                      when 'entry' then array[i] else array[]::text[] end;
+  update trash set data = '{}', deleted_at = now() - interval '31 days'
+   where kind = 'media' and (entry_id = any(entry_ids) or (k = 'media' and id = i));
+  delete from trash where (kind = 'entry' and id = any(entry_ids)) or (k = 'journal' and kind = 'journal' and id = i);
+  perform forget_entry_talk(entry_ids);
+  if k = 'journal' then delete from removed_shares where journal_id = i; end if;
+end $$;
+revoke execute on function public.erase_deleted(text, text) from public, anon;
+grant execute on function public.erase_deleted(text, text) to authenticated;
+
+create or replace function public.empty_old_trash() returns integer
+language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  perform forget_entry_talk(array(select id from trash where kind = 'entry' and deleted_at <= now() - interval '30 days'));
+  delete from trash where deleted_at <= now() - interval '30 days';
+  get diagnostics n = row_count;
+  delete from removed_shares where removed_at <= now() - interval '30 days';
+  return n;
+end $$;
+revoke execute on function public.empty_old_trash() from public, anon, authenticated;
+
+-- A restore from a nightly backup brings back the same parts: sharing for
+-- journals, and comments and reactions on the entries it puts back.
+create or replace function public.stage_backup(night date, include_changed boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare nj int; ne int; nm int; nc int; nr int;
+begin
+  insert into journals (id, owner_id, owner_email, data, updated_at, deleted)
+    select row ->> 'id', (row ->> 'owner_id')::uuid, row ->> 'owner_email', '{}', (row ->> 'updated_at')::bigint, true
+      from backup_stage where kind = 'journal'
+         and exists (select 1 from auth.users u where u.id = (row ->> 'owner_id')::uuid)
+    on conflict (id) do nothing;
+  insert into entries (id, journal_id, author_id, data, updated_at, deleted)
+    select row ->> 'id', row ->> 'journal_id', (row ->> 'author_id')::uuid, '{}', (row ->> 'updated_at')::bigint, true
+      from backup_stage where kind = 'entry'
+         and exists (select 1 from auth.users u where u.id = (row ->> 'author_id')::uuid)
+    on conflict (id) do nothing;
+  insert into media (id, entry_id, data, path, updated_at, deleted)
+    select row ->> 'id', row ->> 'entry_id', '{}', row ->> 'path', (row ->> 'updated_at')::bigint, true
+      from backup_stage where kind = 'media'
+    on conflict (id) do nothing;
+
+  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup, extra)
+    select 'journal', j.id, j.id, null, s.row -> 'data', null, now(), null, night,
+           jsonb_build_object(
+             'members', coalesce((select jsonb_agg(m.row) from backup_stage m where m.kind = 'member' and m.row ->> 'journal_id' = j.id), '[]'),
+             'links', coalesce((select jsonb_agg(l.row) from backup_stage l join backup_stage e on e.kind = 'entry' and e.row ->> 'id' = l.row ->> 'entry_id'
+                                 where l.kind = 'link' and e.row ->> 'journal_id' = j.id), '[]'))
+      from backup_stage s join journals j on j.id = s.row ->> 'id'
+     where s.kind = 'journal' and j.deleted and not (s.row ->> 'deleted')::boolean
+    on conflict (kind, id) do nothing;
+  get diagnostics nj = row_count;
+  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup)
+    select 'entry', e.id, s.row ->> 'journal_id', null, s.row -> 'data', null, now(), null, night
+      from backup_stage s join entries e on e.id = s.row ->> 'id'
+     where s.kind = 'entry' and not (s.row ->> 'deleted')::boolean
+       and (e.deleted or (include_changed and e.data is distinct from s.row -> 'data'))
+    on conflict (kind, id) do nothing;
+  get diagnostics ne = row_count;
+  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup)
+    select 'media', m.id, e.journal_id, s.row ->> 'entry_id', s.row -> 'data', s.row ->> 'path', now(), null, night
+      from backup_stage s join media m on m.id = s.row ->> 'id'
+      left join entries e on e.id = s.row ->> 'entry_id'
+     where s.kind = 'media' and m.deleted and not (s.row ->> 'deleted')::boolean
+    on conflict (kind, id) do nothing;
+  get diagnostics nm = row_count;
+
+  -- Comments and reactions, only on entries that are deleted now (so nothing
+  -- someone removed on purpose from a live entry comes back).
+  insert into comments (id, entry_id, user_id, body, created_at, edited_at)
+    select (row ->> 'id')::uuid, row ->> 'entry_id', (row ->> 'user_id')::uuid, row ->> 'body',
+           (row ->> 'created_at')::timestamptz, (row ->> 'edited_at')::timestamptz
+      from backup_stage s
+     where s.kind = 'comment'
+       and exists (select 1 from entries e where e.id = s.row ->> 'entry_id' and e.deleted)
+       and exists (select 1 from auth.users u where u.id = (s.row ->> 'user_id')::uuid)
+    on conflict (id) do nothing;
+  get diagnostics nc = row_count;
+  insert into reactions (entry_id, user_id, emoji, created_at)
+    select row ->> 'entry_id', (row ->> 'user_id')::uuid, row ->> 'emoji', (row ->> 'created_at')::timestamptz
+      from backup_stage s
+     where s.kind = 'reaction'
+       and exists (select 1 from entries e where e.id = s.row ->> 'entry_id' and e.deleted)
+       and exists (select 1 from auth.users u where u.id = (s.row ->> 'user_id')::uuid)
+    on conflict do nothing;
+  get diagnostics nr = row_count;
+  delete from backup_stage;
+  return format('%s journals, %s entries, %s photos, videos or recordings, %s comments and %s reactions put in Recently deleted', nj, ne, nm, nc, nr);
+end $$;
+revoke execute on function public.stage_backup(date, boolean) from public, anon, authenticated;
+
+-- Names for everyone who wrote, commented or reacted in your journals, even
+-- after they're no longer shared with them.
+create or replace function public.list_people()
+returns table (user_id uuid, email text, name text, icon text)
+language sql stable security definer set search_path = public, auth as $$
+  with mine as (
+    select id, owner_id from journals where not deleted and journal_role(id) is not null
+  ), ids as (
+    select auth.uid() as uid
+    union select owner_id from mine
+    union select u.id from journal_members m join mine on mine.id = m.journal_id
+                         join auth.users u on lower(u.email) = lower(m.email)
+    union select unnest(e.contributors) from entries e join mine on mine.id = e.journal_id
+    union select c.user_id from comments c join entries e on e.id = c.entry_id join mine on mine.id = e.journal_id
+    union select r.user_id from reactions r join entries e on e.id = r.entry_id join mine on mine.id = e.journal_id
+  )
+  select u.id, u.email::text, p.name, p.icon
+  from ids join auth.users u on u.id = ids.uid
+  left join profiles p on p.user_id = u.id
+  where auth.uid() is not null
+$$;
+grant execute on function public.list_people() to authenticated;
