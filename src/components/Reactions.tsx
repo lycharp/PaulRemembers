@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Entry, Journal } from '../db';
 import { useCloud } from '../cloud/cloud';
-import { nameOf, usePeople } from '../cloud/people';
+import { nameWithState, usePeople } from '../cloud/people';
 import { REACTION_LABEL, REACTIONS, refreshEntryReactions, summarize, toggleReaction, useReactions, type Reaction } from '../cloud/reactions';
 import { PersonIcon } from './People';
 
@@ -71,7 +71,7 @@ export function EntryReactions({ entry, journal }: { entry: Entry; journal?: Jou
     // Near the right edge, the box opens leftwards so it stays on screen.
     setWho({ emoji, touch, right: !!row && r.left - row.left > row.width / 2 });
   };
-  const nameFor = (id: string) => (id === user.id ? 'You' : nameOf(byId.get(id)));
+  const nameFor = (id: string) => (id === user.id ? 'You' : nameWithState(byId.get(id)));
   // You first, then everyone else in the order they reacted.
   const order = (ids: string[]) => [...ids.filter((id) => id === user.id), ...ids.filter((id) => id !== user.id)];
 
@@ -115,7 +115,7 @@ export function EntryReactions({ entry, journal }: { entry: Entry; journal?: Jou
             <div className={`reaction-who ${who.right ? 'right' : ''}`} role="tooltip">
               <div className="reaction-who-title">{g.emoji} {REACTION_LABEL[g.emoji]}</div>
               {order(g.people).map((id) => (
-                <div key={id} className="reaction-person">
+                <div key={id} className={`reaction-person ${byId.get(id)?.inactive ? 'inactive' : ''}`}>
                   <PersonIcon id={id} person={byId.get(id)} />
                   <span>{nameFor(id)}</span>
                 </div>

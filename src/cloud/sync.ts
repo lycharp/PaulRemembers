@@ -158,7 +158,7 @@ export async function push(sb: SupabaseClient, userId: string, onProgress?: (lef
     const now = Date.now();
     if (item.deleted) {
       const table = item.kind === 'journal' ? 'journals' : item.kind === 'entry' ? 'entries' : 'media';
-      // The file stays in storage for 30 days so the deletion can be undone (Settings → Recently deleted).
+      // The file stays in storage for a while (Keep deleted things for) so the deletion can be undone (Settings → Recently deleted).
       // The online database keeps a copy of the details; the nightly backup job removes both after that.
       const { error } = await sb.from(table).update({ deleted: true, data: {}, updated_at: now }).eq('id', item.id);
       if (error && !isDenied(error)) throw error;
@@ -299,7 +299,8 @@ export async function pull(sb: SupabaseClient, user: { id: string; email?: strin
   const roles = new Map((memberships ?? []).map((m) => [m.journal_id as string, m.role as Role]));
   const localJournals = new Map((await db.journals.toArray()).map((j) => [j.id, j as LocalJournal]));
   const remoteIds = new Set(jrows.filter((j) => !j.deleted).map((j) => j.id));
-  const newShared = jrows.filter((j) => !j.deleted && j.owner_id !== user.id && !localJournals.has(j.id)).map((j) => j.id);
+  // Journals new to this device: shared with me, or given to me by an admin (their entries may be older than the cursor).
+  const newShared = jrows.filter((j) => !j.deleted && !localJournals.has(j.id)).map((j) => j.id);
   const gone = [...localJournals.values()].filter((j) => j.ownerId && j.ownerId !== user.id && !remoteIds.has(j.id)).map((j) => j.id);
 
   // Entries and media changed since the last pull, plus everything in journals shared with me since then.

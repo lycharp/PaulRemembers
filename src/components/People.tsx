@@ -3,20 +3,21 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { JOURNAL_COLORS, type Entry, type Journal } from '../db';
 import { signOut, useCloud } from '../cloud/cloud';
 import { go } from '../util';
-import { defaultIcon, nameOf, saveProfile, usePeople, type Person } from '../cloud/people';
+import { defaultIcon, nameOf, nameWithState, saveProfile, usePeople, type Person } from '../cloud/people';
 
 /** One person's icon: their emoji, or a coloured circle with their initial. */
 export function PersonIcon({ person, id, size = 'small' }: { person?: Person; id: string; size?: 'small' | 'big' }) {
   const icon = person?.icon || defaultIcon(id);
-  const name = nameOf(person);
+  const name = nameWithState(person);
+  const off = person?.inactive ? ' inactive' : '';
   if (icon.startsWith('color:')) {
     return (
-      <span className={`person-icon letter ${size}`} style={{ background: icon.slice(6) }} title={name} aria-label={name} role="img">
-        {name.charAt(0).toUpperCase()}
+      <span className={`person-icon letter ${size}${off}`} style={{ background: icon.slice(6) }} title={name} aria-label={name} role="img">
+        {nameOf(person).charAt(0).toUpperCase()}
       </span>
     );
   }
-  return <span className={`person-icon emoji ${size}`} title={name} aria-label={name} role="img">{icon}</span>;
+  return <span className={`person-icon emoji ${size}${off}`} title={name} aria-label={name} role="img">{icon}</span>;
 }
 
 /**
@@ -31,7 +32,7 @@ export function FitLine({ lead, people, className = '' }: { lead?: ReactNode; pe
   const [fit, setFit] = useState({ names: true, n: all });
   const [width, setWidth] = useState(0);
   // Start again with everything showing when the people or the room change.
-  const key = `${people.map((p) => `${p.id}:${p.name ?? ''}:${p.icon ?? ''}`).join('|')}@${width}`;
+  const key = `${people.map((p) => `${p.id}:${p.name ?? ''}:${p.icon ?? ''}:${p.inactive ? 1 : 0}`).join('|')}@${width}`;
   const [seen, setSeen] = useState(key);
   if (seen !== key) {
     setSeen(key);
@@ -56,12 +57,12 @@ export function FitLine({ lead, people, className = '' }: { lead?: ReactNode; pe
       {all > 0 && (
         <span className="fit-people">
           {people.slice(0, fit.n).map((p, i) => (
-            <span key={p.id} className="fit-person">
+            <span key={p.id} className={`fit-person ${p.inactive ? 'inactive' : ''}`} title={p.inactive ? nameWithState(p) : undefined}>
               <PersonIcon id={p.id} person={p} />
               {fit.names && <span>{nameOf(p)}{i < all - 1 ? ' ·' : ''}</span>}
             </span>
           ))}
-          {fit.n < all && <span className="fit-more" title={people.map((p) => nameOf(p)).join(', ')}>…</span>}
+          {fit.n < all && <span className="fit-more" title={people.map((p) => nameWithState(p)).join(', ')}>…</span>}
         </span>
       )}
     </div>
@@ -94,7 +95,7 @@ export function Contributors({ entry, journal, tappable }: { entry: Entry; journ
           <PersonIcon key={id} id={id} person={byId.get(id)} />
         )
       )}
-      {shown && <span className="contributor-name">{nameOf(byId.get(shown))}</span>}
+      {shown && <span className="contributor-name">{nameWithState(byId.get(shown))}</span>}
     </span>
   );
 }

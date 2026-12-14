@@ -4,11 +4,15 @@ Paul Remembers has three layers of protection for what's stored online:
 
 | Layer | What it covers | How long | Who brings it back |
 |---|---|---|---|
-| **Recently deleted** (in the app) | Journals and entries someone deletes, with their photos, videos and recordings | 30 days | The person, in Settings → Recently deleted |
-| **Nightly backup** to Backblaze B2 | The whole online database and every photo, video and recording, encrypted | Each night's copy for 30 nights. Old versions of changed or removed files for 30 days | Run "Restore from nightly backup" (below) |
+| **Recently deleted** (in the app) | Journals and entries someone deletes, with their photos, videos and recordings | 7, 15 or 30 days (Admin → Keep deleted things for) | The person, in Settings → Recently deleted |
+| **Nightly backup** to Backblaze B2 | The whole online database and every photo, video and recording, encrypted | Each night's copy for 7, 15 or 30 nights (the same setting). Old versions of changed or removed files for 30 days (set in Backblaze, not by the app) | Run "Restore from nightly backup" (below) |
 | **Supabase daily backups** (Pro plan) | The database only, not files | 7 days | Supabase dashboard (whole database at once) |
 
 People's own downloaded backups (Settings → Backup) still work as before.
+
+**One setting for every wait.** Admin → **Keep deleted things for** (7, 15 or 30 days) decides how long Recently deleted keeps things, how long an inactive person's journals wait before they're deleted for good, and how many nights of database copies are kept. It counts from when each thing was deleted, so a change applies to everything already waiting: shorten it and anything older goes that night. The only wait it doesn't change is Backblaze's 30-day rule for earlier copies of files (step 3 below); change that in Backblaze if you ever want to.
+
+**What happened, and did it work?** Admin → **Activity** lists every restore, "Delete now", the nightly clean-up, restores from a backup, inactivating and reactivating people, other admin changes, and anything that failed in the app, with who, when and the result. Each line is kept for a year. The nightly job's own log is in GitHub → **Actions** → **Nightly backup** (kept by GitHub for 90 days; counts only, never what anyone wrote).
 
 ## One-time setup (about 30 minutes)
 
@@ -61,18 +65,28 @@ After that it runs by itself every night at about 2:30 AM Chicago time. GitHub e
 
 ## Bringing something back
 
-**Someone deleted something in the last 30 days:** Settings → **Recently deleted** → **Restore**. It comes back on every device at their next sync. A restored journal comes back whole: its entries, photos, sharing (the same people, Can read or Can edit), private entry links, comments and reactions.
+**Someone deleted something recently (within Keep deleted things for):** Settings → **Recently deleted** → **Restore**. It comes back on every device at their next sync. A restored journal comes back whole: its entries, photos, sharing (the same people, Can read or Can edit), private entry links, comments and reactions.
 
-**Older than 30 days, deleted by a mistake or a bug, or an entry that was changed and you want the earlier words:**
+**Older than that, deleted by a mistake or a bug, or an entry that was changed and you want the earlier words:**
 
 1. GitHub → **Actions** → **Restore from nightly backup** → **Run workflow**.
 2. **Which night**: the date of a backup from before the problem (the run log lists the nights it has). Leave it empty for the latest.
 3. Select **Also offer the earlier version of entries that were changed since that night** only if you want earlier versions of entries that still exist.
-4. **Run workflow**. When it finishes, open the app → Settings → **Recently deleted**. Everything it found is listed as "From the backup of …". Journals come back whole, with their sharing, comments and reactions. Restore what you want; the rest disappears by itself after 30 days.
+4. **Run workflow**. When it finishes, open the app → Settings → **Recently deleted**. Everything it found is listed as "From the backup of …". Journals come back whole, with their sharing, comments and reactions. Restore what you want; the rest disappears by itself after the Keep deleted things for days.
 
 Nothing in anyone's journal changes until someone presses Restore.
 
 **Everything is gone (Supabase lost the project):** each night's copy has the full database in Supabase's own format (`roles.sql`, `schema.sql`, `data.sql`) plus every file. Bringing a whole new project back is a careful, manual job; ask Claude to walk you through it using [Supabase's restore guide](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
+
+## People who leave
+
+Never delete a person in the Supabase dashboard: it would erase everything they ever wrote, in every journal (the database now refuses it). Use Admin → People → **Inactivate** instead:
+
+- They're signed out, can't sign in, and come off every shared journal they were in.
+- Their own journals that nobody else wrote or commented in go to Recently deleted and are deleted for good after the Keep deleted things for days.
+- Their journals that others wrote in are kept and listed on Admin under **Kept journals**, where you can **Give to…** someone else (they become the owner) or **Delete** one.
+- Everything they wrote, commented or reacted in other people's journals stays, greyed out, with "(inactive)" by their name.
+- **Reactivate** lets them sign in again, puts them back on their shared journals (those that still exist) and brings back their journals if the wait isn't over.
 
 ## What's in the bucket
 

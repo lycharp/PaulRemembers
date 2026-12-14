@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { createJournal, db, isOwnJournal, JOURNAL_COLORS, updateJournal, type Journal } from '../db';
 import { JournalDot, useJournals } from '../journals';
 import { useCloud } from '../cloud/cloud';
-import { nameOf, usePeople } from '../cloud/people';
+import { nameOf, nameWithState, usePeople } from '../cloud/people';
 import { leaveJournal } from '../cloud/sharing';
 import type { LocalJournal } from '../cloud/sync';
 import { DeleteJournalDialog } from './DeleteJournal';
@@ -114,6 +114,7 @@ export function SharedJournalsCard() {
             {shared.map((j) => {
               const person = j.ownerEmail ? byEmail.get(j.ownerEmail.toLowerCase()) : undefined;
               const owner = person ? nameOf(person) : j.ownerEmail ?? 'the owner';
+              const ownerShown = person ? nameWithState(person) : owner;
               return (
                 <li key={j.id}>
                   <div className="jm-row">
@@ -122,8 +123,8 @@ export function SharedJournalsCard() {
                     <span className="muted small">You can {j.role === 'editor' ? 'edit' : 'read'}</span>
                   </div>
                   <div className="jm-actions">
-                    <span className="grow muted small member-person">
-                      From {person && <PersonIcon id={person.id} person={person} />} {owner}
+                    <span className={`grow muted small member-person ${person?.inactive ? 'inactive' : ''}`}>
+                      From {person && <PersonIcon id={person.id} person={person} />} {ownerShown}
                     </span>
                     <button className="btn small ghost danger" onClick={() => leave(j, owner)}>Leave</button>
                   </div>

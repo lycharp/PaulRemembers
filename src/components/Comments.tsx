@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isOwnJournal, type Entry, type Journal } from '../db';
 import { useCloud } from '../cloud/cloud';
-import { nameOf, usePeople } from '../cloud/people';
+import { nameOf, nameWithState, usePeople } from '../cloud/people';
 import { addComment, COMMENT_MAX, deleteComment, editComment, refreshEntryComments, useComments, type CommentRow } from '../cloud/comments';
 import { fmtShort, fmtTime } from '../util';
 import { askSure } from './Confirm';
@@ -115,11 +115,11 @@ export function EntryComments({ entry, journal }: { entry: Entry; journal?: Jour
         const person = mine ? me : byId.get(c.user);
         const isEditing = editing?.id === c.id;
         return (
-          <div key={c.id} className={`comment ${mine ? 'mine' : ''}`}>
+          <div key={c.id} className={`comment ${mine ? 'mine' : ''} ${!mine && person?.inactive ? 'inactive' : ''}`}>
             {!mine && <PersonIcon id={c.user} person={person} />}
             <div className="comment-main">
               <div className="comment-who">
-                {mine ? 'You' : nameOf(person)} · {when(c.at)}{c.edited && ' · edited'}
+                {mine ? 'You' : nameWithState(person)} · {when(c.at)}{c.edited && ' · edited'}
               </div>
               {isEditing ? (
                 <div className="comment-edit">

@@ -8,6 +8,7 @@ import { cloudConfigured, SUPABASE_KEY, SUPABASE_URL } from './config';
 import { refreshPeople } from './people';
 import { refreshComments } from './comments';
 import { refreshReactions } from './reactions';
+import { refreshKeepDays } from './trash';
 import { getState, linkDevice, pendingCount, pull, push, resetSync, sdb, setOnQueued, setState, trackChanges, withoutSync } from './sync';
 
 const LINK_VERSION = 2;
@@ -96,6 +97,8 @@ export async function syncNow(): Promise<void> {
       await refreshReactions(sb).catch((e) => console.warn('Could not load reactions', e));
       // And their comments.
       await refreshComments(sb).catch((e) => console.warn('Could not load comments', e));
+      // How long Recently deleted keeps things (the admin's setting).
+      await refreshKeepDays(sb).catch(() => {});
       set({ lastSync: Date.now(), pending: await pendingCount() });
       if (refused.length) throw new Error(`the server refused ${refused.length} changes (${refused[0]})`);
       if (tooBig.length)

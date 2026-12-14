@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useCloud } from '../cloud/cloud';
 import { copyInvite, journalInvite, sendInviteEmail, type InviteEmail } from '../inviteEmail';
 import { cloudConfigured } from '../cloud/config';
-import { nameOf, refreshPeople, usePeople, type Person } from '../cloud/people';
+import { nameOf, nameWithState, refreshPeople, usePeople, type Person } from '../cloud/people';
 import { PersonIcon } from './People';
 import { addMember, changeMemberRole, createEntryShare, getEntryShare, listMembers, loadSharedEntry, NOT_INVITED, removeMember, shareUrl, stopEntryShare, type Member, type SharedMedia } from '../cloud/sharing';
 import { myRequests, removeRequest, requestInvite, useAdmin, type InviteRequest } from '../cloud/admin';
@@ -285,7 +285,7 @@ export function SendInvite({ to, mail, journalId, autoSend, onAutoSent, onSent, 
 /** A member's icon and name, once they have signed in at least once. */
 function MemberPerson({ person }: { person?: Person }) {
   if (!person) return null;
-  return <><span className="member-person"><PersonIcon id={person.id} person={person} /> {nameOf(person)} ·</span>{' '}</>;
+  return <><span className={`member-person ${person.inactive ? 'inactive' : ''}`}><PersonIcon id={person.id} person={person} /> {nameWithState(person)} ·</span>{' '}</>;
 }
 
 /** Tells a journal's list of people to look again (after the Share a journal box adds someone). */

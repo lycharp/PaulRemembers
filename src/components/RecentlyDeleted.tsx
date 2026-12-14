@@ -1,8 +1,8 @@
 import { Fold } from './Fold';
 import { useCallback, useEffect, useState } from 'react';
 import { useCloud } from '../cloud/cloud';
-import { nameOf, usePeople } from '../cloud/people';
-import { daysLeft, eraseDeleted, listDeleted, restoreDeleted, TRASH_DAYS, type Deleted } from '../cloud/trash';
+import { nameWithState, usePeople } from '../cloud/people';
+import { daysLeft, eraseDeleted, listDeleted, restoreDeleted, useKeepDays, type Deleted } from '../cloud/trash';
 import { useJournals } from '../journals';
 import { fmtShort } from '../util';
 import { askSure } from './Confirm';
@@ -18,6 +18,7 @@ export function RecentlyDeletedCard() {
   const signedIn = !!cloud.user && !cloud.otherAccount;
   const journals = useJournals();
   const { byId } = usePeople();
+  const keep = useKeepDays();
   const [list, setList] = useState<Awaited<ReturnType<typeof listDeleted>> | undefined>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState('');
@@ -41,11 +42,11 @@ export function RecentlyDeletedCard() {
   const journalName = (d: Deleted) =>
     journals?.find((j) => j.id === d.journalId)?.name ?? list?.journalNames.get(d.journalId) ?? 'a journal';
   const label = (d: Deleted) => (d.kind === 'journal' ? `the journal “${d.title}”` : d.title ? `“${d.title}”` : 'this entry');
-  const whoDeleted = (d: Deleted) => (d.deletedBy && d.deletedBy !== cloud.user?.id ? ` by ${nameOf(byId.get(d.deletedBy))}` : '');
+  const whoDeleted = (d: Deleted) => (d.deletedBy && d.deletedBy !== cloud.user?.id ? ` by ${nameWithState(byId.get(d.deletedBy))}` : '');
 
   const act = async (d: Deleted, what: 'restore' | 'erase') => {
     if (what === 'erase' && !(await askSure({
-      message: `Delete ${label(d)} for good now, instead of in ${daysLeft(d.deletedAt)} ${daysLeft(d.deletedAt) === 1 ? 'day' : 'days'}?${d.kind === 'journal' && d.entries ? ` Its ${plural(d.entries, 'entry', 'entries')} go too.` : ''}`,
+      message: `Delete ${label(d)} for good now, instead of in ${daysLeft(d.deletedAt, keep)} ${daysLeft(d.deletedAt, keep) === 1 ? 'day' : 'days'}?${d.kind === 'journal' && d.entries ? ` Its ${plural(d.entries, 'entry', 'entries')} go too.` : ''}`,
       yes: 'Yes, delete for good',
     }))) return;
     setBusy(`${d.kind}:${d.id}`);
@@ -67,8 +68,8 @@ export function RecentlyDeletedCard() {
   };
 
   return (
-    <Fold id="recently-deleted" title="Recently deleted" summary={`Kept ${TRASH_DAYS} days`}>
-      <p className="muted">Journals and entries you delete wait here for {TRASH_DAYS} days, with their photos, videos and recordings. Then they are deleted for good.</p>
+    <Fold id="recently-deleted" title="Recently deleted" summary={`Kept ${keep} days`}>
+      <p className="muted">Journals and entries you delete wait here for {keep} days, with their photos, videos and recordings. Then they are deleted for good.</p>
       {!open ? (
         <div className="row">
           <button className="btn" onClick={() => setOpen(true)}>Show recently deleted</button>
@@ -78,12 +79,12 @@ export function RecentlyDeletedCard() {
       ) : list === null ? (
         <p className="muted">This needs an update to the online database first.</p>
       ) : !items.length ? (
-        <p className="muted">Nothing deleted in the last {TRASH_DAYS} days.</p>
+        <p className="muted">Nothing deleted in the last {keep} days.</p>
       ) : (
         <ul className="trash-list">
           {items.map((d) => {
             const key = `${d.kind}:${d.id}`;
-            const left = daysLeft(d.deletedAt);
+            const left = daysLeft(d.deletedAt, keep);
             return (
               <li key={key}>
                 <div className="grow">
