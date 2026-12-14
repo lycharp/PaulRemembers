@@ -12,6 +12,7 @@ import type { Person } from '../cloud/people';
 import { appInvite } from '../inviteEmail';
 import { JournalDot } from '../journals';
 import { PersonIcon } from './People';
+import { Fold } from './Fold';
 import { askSure } from './Confirm';
 import { errText, SendInvite, useMyName } from './Sharing';
 
@@ -133,8 +134,7 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>;
 function Requests({ requests, byId, act }: { requests?: AdminRequest[]; byId: Map<string, AdminPerson>; act: Act }) {
   const waiting = (requests ?? []).filter((r) => r.status === 'waiting');
   return (
-    <section className="card pad">
-      <h3>Invite requests {waiting.length > 0 && <span className="count-dot">{waiting.length}</span>}</h3>
+    <Fold id="admin-requests" title={<>Invite requests {waiting.length > 0 && <span className="count-dot">{waiting.length}</span>}</>} summary={!requests ? undefined : waiting.length ? `${waiting.length} waiting` : 'None waiting'} open={waiting.length > 0}>
       <p className="muted small">People who want to share a journal with someone who isn't in Paul Remembers yet.</p>
       {!requests ? <p className="muted small">Loading…</p> : !waiting.length ? <p className="muted small">No requests waiting.</p> : waiting.map((r) => (
         <div key={r.journal_id + r.email} className="request row">
@@ -148,7 +148,7 @@ function Requests({ requests, byId, act }: { requests?: AdminRequest[]; byId: Ma
         </div>
       ))}
       {waiting.length > 0 && <p className="muted small">Approve invites them and shares the journal in one step. The person who asked can then press <strong>Send invite</strong> next to their name to email them, or you can send an invite to the app from People.</p>}
-    </section>
+    </Fold>
   );
 }
 
@@ -173,8 +173,7 @@ function People({ people, me, keep, act }: { people?: AdminPerson[]; me: string;
   };
 
   return (
-    <section className="card pad">
-      <h3>People</h3>
+    <Fold id="admin-people" title="People" summary={people && `${people.filter((p) => p.user_id && !p.inactive).length} active${people.some((p) => p.inactive) ? `, ${people.filter((p) => p.inactive).length} inactive` : ''}`}>
       <p className="muted small">Everyone who can use Paul Remembers. Only people here can create an account. Anyone an admin shares a journal with is added for you.</p>
       {!people ? <p className="muted small">Loading…</p> : (
         <ul className="plain admin-list">
@@ -226,7 +225,7 @@ function People({ people, me, keep, act }: { people?: AdminPerson[]; me: string;
       </form>
       {msg && <p className="small">{msg}</p>}
       {done && <p className="small notice">{done}</p>}
-    </section>
+    </Fold>
   );
 }
 
@@ -239,8 +238,7 @@ function Kept({ kept, people, byId, keep, act }: { kept?: KeptJournal[]; people?
   if (!kept?.length) return null;
   const active = (people ?? []).filter((p) => p.user_id && !p.inactive && !p.blocked).sort((a, b) => nameFor(a).localeCompare(nameFor(b)));
   return (
-    <section className="card pad">
-      <h3>Kept journals</h3>
+    <Fold id="admin-kept" title="Kept journals" summary={plural(kept.length, 'journal')}>
       <p className="muted small">Journals of inactive people that others wrote or commented in, so they weren't deleted. Keep them, give one to someone else (they become its owner), or delete it.</p>
       <ul className="plain admin-list">
         {kept.map((k) => {
@@ -282,7 +280,7 @@ function Kept({ kept, people, byId, keep, act }: { kept?: KeptJournal[]; people?
           );
         })}
       </ul>
-    </section>
+    </Fold>
   );
 }
 
@@ -305,8 +303,7 @@ function KeepSetting({ keep, act }: { keep?: number; act: Act }) {
     setMsg(`Now ${d} days. It counts from when each thing was deleted, so it applies to everything already waiting.`);
   };
   return (
-    <section className="card pad">
-      <h3>Keep deleted things for</h3>
+    <Fold id="admin-keep" title="Keep deleted things for" summary={`${keep} days`}>
       <p className="muted small">One wait for everything: how long deleted journals and entries stay in Recently deleted, how long an inactive person's journals wait before they're deleted for good, and how many nights of database backups are kept. It counts from when each thing was deleted, so changing it applies to everything already waiting.</p>
       <div className="row" role="group" aria-label="Keep deleted things for">
         {KEEP_CHOICES.map((d) => (
@@ -315,7 +312,7 @@ function KeepSetting({ keep, act }: { keep?: number; act: Act }) {
       </div>
       <p className="muted small">Backblaze keeps earlier copies of photos and videos for 30 days whatever you choose here (that's set in Backblaze itself).</p>
       {msg && <p className="small">{msg}</p>}
-    </section>
+    </Fold>
   );
 }
 
@@ -341,8 +338,7 @@ function ActivityLog({ activity, byId }: { activity?: Activity[]; byId: Map<stri
   const [shown, setShown] = useState(25);
   if (!activity) return null;
   return (
-    <section className="card pad">
-      <h3>Activity</h3>
+    <Fold id="admin-activity" title="Activity" summary={activity[0] ? `Latest ${when(activity[0].at)}` : 'Nothing yet'}>
       <p className="muted small">Restores, deletes, the nightly clean-up and admin changes, and anything that failed. Kept for a year.</p>
       {!activity.length ? <p className="muted small">Nothing yet.</p> : (
         <ul className="plain admin-list activity-list">
@@ -362,7 +358,7 @@ function ActivityLog({ activity, byId }: { activity?: Activity[]; byId: Map<stri
         </ul>
       )}
       {activity.length > shown && <button className="btn small ghost" onClick={() => setShown(shown + 50)}>Show more</button>}
-    </section>
+    </Fold>
   );
 }
 
@@ -370,8 +366,7 @@ function Sharing({ shares, byId, byEmail, act }: { shares?: AdminShare[]; byId: 
   const journals = new Map<string, AdminShare[]>();
   for (const s of shares ?? []) journals.set(s.journal_id, [...(journals.get(s.journal_id) ?? []), s]);
   return (
-    <section className="card pad">
-      <h3>Sharing</h3>
+    <Fold id="admin-sharing" title="Sharing" summary={shares && (journals.size ? plural(journals.size, 'shared journal') : 'None yet')}>
       <p className="muted small">Every journal that's shared, and with whom.</p>
       {!shares ? <p className="muted small">Loading…</p> : !journals.size ? <p className="muted small">No journals are shared yet.</p> : (
         <ul className="plain admin-list">
@@ -391,15 +386,14 @@ function Sharing({ shares, byId, byEmail, act }: { shares?: AdminShare[]; byId: 
           })}
         </ul>
       )}
-    </section>
+    </Fold>
   );
 }
 
 function Usage({ usage, totals, byId }: { usage?: AdminUsage[]; totals?: AdminTotals; byId: Map<string, AdminPerson> }) {
   const bar = (used: number, of: number) => <div className="usage-bar"><i style={{ width: `${Math.min(100, (used / of) * 100)}%` }} /></div>;
   return (
-    <section className="card pad">
-      <h3>Usage</h3>
+    <Fold id="admin-usage" title="Usage" summary={totals && `${size(totals.file_bytes)} of files`}>
       {totals && (
         <>
           <div className="stats">
@@ -426,6 +420,6 @@ function Usage({ usage, totals, byId }: { usage?: AdminUsage[]; totals?: AdminTo
           ))}
         </ul>
       )}
-    </section>
+    </Fold>
   );
 }
