@@ -12,6 +12,12 @@ const BUILD_ID = new Date().toISOString();
 function appVersion(): string {
   const git = (args: string) => execSync(`git log ${args}`, { encoding: 'utf8' }).trim();
   try {
+    // Version 6.0 is the merge that made a journal restore whole (the first one with docs/versions/6.md).
+    const v6 = git('--merges --first-parent --grep="^Merge pull request #" --format=%H -- docs/versions/6.md').split('\n').filter(Boolean).pop();
+    if (v6) {
+      const after = git(`--merges --first-parent --grep="^Merge pull request #" --format=%h ${v6}..HEAD`);
+      return `6.${after ? after.split('\n').length : 0}`;
+    }
     // Version 5.0 is the merge that reorganized Settings and Account (the first one with src/components/MyJournals.tsx).
     const v5 = git('--merges --first-parent --grep="^Merge pull request #" --format=%H -- src/components/MyJournals.tsx').split('\n').filter(Boolean).pop();
     if (v5) {

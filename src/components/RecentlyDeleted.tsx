@@ -53,7 +53,7 @@ export function RecentlyDeletedCard() {
     try {
       if (what === 'restore') {
         await restoreDeleted(d);
-        setMsg({ ok: true, text: `Brought back ${label(d)}. It will appear on your other devices the next time they sync.` });
+        setMsg({ ok: true, text: `Brought back ${label(d)}${d.kind === 'journal' ? ', with its sharing, comments and reactions' : ''}. It will appear on your other devices the next time they sync.` });
       } else {
         await eraseDeleted(d);
         setMsg({ ok: true, text: `Deleted ${label(d)} for good.` });
@@ -90,7 +90,7 @@ export function RecentlyDeletedCard() {
                   <strong>{d.kind === 'journal' ? `Journal: ${d.title}` : d.title || (d.date ? fmtShort(d.date) : 'Untitled entry')}</strong>
                   <div className="muted small">
                     {d.kind === 'journal'
-                      ? `${plural(d.entries, 'entry', 'entries')}${d.files ? `, ${plural(d.files, 'photo or recording', 'photos and recordings')}` : ''}`
+                      ? `${plural(d.entries, 'entry', 'entries')}${d.files ? `, ${plural(d.files, 'photo or recording', 'photos and recordings')}` : ''}${d.sharedWith ? ` · shared with ${plural(d.sharedWith, 'person', 'people')}` : ''}`
                       : `${d.title && d.date ? `${fmtShort(d.date)} · ` : ''}in ${journalName(d)}${d.files ? ` · ${plural(d.files, 'photo or recording', 'photos and recordings')}` : ''}`}
                   </div>
                   <div className="muted small">{d.fromBackup ? `From the backup of ${fmtShort(new Date(`${d.fromBackup}T12:00:00`).getTime())}` : `Deleted ${fmtShort(new Date(d.deletedAt).getTime())}${whoDeleted(d)}`} · gone in {plural(left, 'day')}</div>

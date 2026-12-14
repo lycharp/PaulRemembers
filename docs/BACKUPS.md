@@ -61,14 +61,14 @@ After that it runs by itself every night at about 2:30 AM Chicago time. GitHub e
 
 ## Bringing something back
 
-**Someone deleted something in the last 30 days:** Settings → **Recently deleted** → **Restore**. It comes back on every device at their next sync. A restored journal isn't shared again automatically; share it again from My Journals.
+**Someone deleted something in the last 30 days:** Settings → **Recently deleted** → **Restore**. It comes back on every device at their next sync. A restored journal comes back whole: its entries, photos, sharing (the same people, Can read or Can edit), private entry links, comments and reactions.
 
 **Older than 30 days, deleted by a mistake or a bug, or an entry that was changed and you want the earlier words:**
 
 1. GitHub → **Actions** → **Restore from nightly backup** → **Run workflow**.
 2. **Which night**: the date of a backup from before the problem (the run log lists the nights it has). Leave it empty for the latest.
 3. Select **Also offer the earlier version of entries that were changed since that night** only if you want earlier versions of entries that still exist.
-4. **Run workflow**. When it finishes, open the app → Settings → **Recently deleted**. Everything it found is listed as "From the backup of …". Restore what you want; the rest disappears by itself after 30 days.
+4. **Run workflow**. When it finishes, open the app → Settings → **Recently deleted**. Everything it found is listed as "From the backup of …". Journals come back whole, with their sharing, comments and reactions. Restore what you want; the rest disappears by itself after 30 days.
 
 Nothing in anyone's journal changes until someone presses Restore.
 

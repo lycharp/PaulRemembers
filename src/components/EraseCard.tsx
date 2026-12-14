@@ -162,7 +162,7 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
         <p>
           <strong>{question}</strong>{' '}
           {action === 'delete'
-            ? <>This deletes {n} with their photos and recordings from this computer, from your account online, from your other devices, and for anyone the journal is shared with. It also stops sharing it, so if you bring it back later, you choose who to share it with again.</>
+            ? <>This deletes {n} with their photos and recordings from this computer, from your account online, from your other devices, and for anyone the journal is shared with. It also stops sharing it. If you bring it back from Recently deleted, its sharing, comments and reactions come back with it.</>
             : signedIn
               ? <>This removes {n} from this computer and signs you out. Your account keeps everything online, and it all downloads again when you sign in here.</>
               : <>This removes {n} from this computer. You are not signed in, so this is the only copy: without a backup, they are gone for good.</>}
