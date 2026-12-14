@@ -1,10 +1,12 @@
 import { createRoot } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { Dialog } from './Sharing';
+import { useKeepDays } from '../cloud/trash';
 
-/** Said instead of "This cannot be undone." when a delete waits 30 days in Recently deleted. */
+/** Said instead of "This cannot be undone." when a delete waits in Recently deleted. */
 export function CanUndo({ it = 'it', is = 'it is' }: { it?: string; is?: string }) {
-  return <>You can bring {it} back from <strong>Settings → Recently deleted</strong> for 30 days. After that, {is} gone for good.</>;
+  const days = useKeepDays();
+  return <>You can bring {it} back from <strong>Settings → Recently deleted</strong> for {days} days. After that, {is} gone for good.</>;
 }
 
 export interface SureOptions {

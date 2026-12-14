@@ -267,9 +267,10 @@ declare
 begin
   if tg_op = 'UPDATE' then
     new.contributors := old.contributors;
-    -- Only a real change counts: not a bookmark, and not the same entry sent again.
-    changed := (old.data - 'bookmarked' - 'updatedAt' - 'contributors')
-               is distinct from (new.data - 'bookmarked' - 'updatedAt' - 'contributors');
+    -- Only a real change counts: not a bookmark, not the same entry sent again,
+    -- and not bringing a deleted entry back (whoever restores it didn't write it).
+    changed := not old.deleted and ((old.data - 'bookmarked' - 'updatedAt' - 'contributors')
+               is distinct from (new.data - 'bookmarked' - 'updatedAt' - 'contributors'));
   end if;
   new.contributors := coalesce(new.contributors, '{}');
   if not new.deleted and changed and not (me = any(new.contributors)) then
@@ -311,27 +312,8 @@ language sql stable security definer set search_path = public, auth as $$
 $$;
 grant execute on function public.get_shared_entry(text) to anon, authenticated;
 
--- The people the signed-in person shares journals with (and themselves):
--- journal owners, the people a journal is shared with, and anyone who wrote
--- in an entry they can read.
-create or replace function public.list_people()
-returns table (user_id uuid, email text, name text, icon text)
-language sql stable security definer set search_path = public, auth as $$
-  with mine as (
-    select id, owner_id from journals where not deleted and journal_role(id) is not null
-  ), ids as (
-    select auth.uid() as uid
-    union select owner_id from mine
-    union select u.id from journal_members m join mine on mine.id = m.journal_id
-                         join auth.users u on lower(u.email) = lower(m.email)
-    union select unnest(e.contributors) from entries e join mine on mine.id = e.journal_id
-  )
-  select u.id, u.email::text, p.name, p.icon
-  from ids join auth.users u on u.id = ids.uid
-  left join profiles p on p.user_id = u.id
-  where auth.uid() is not null
-$$;
-grant execute on function public.list_people() to authenticated;
+-- list_people (the names and icons of the people you share journals with) is
+-- near the end of this file.
 
 -- ─── Admin page and invite requests ──────────────────────────
 -- Admins see who uses the app, who shares what, and how much is stored.
@@ -416,20 +398,35 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.admin_requests() to authenticated;
 
+-- People an admin made inactive (see "Inactive people" near the end of this file).
+create table if not exists public.inactive_people (
+  user_id        uuid primary key references auth.users on delete cascade,
+  inactivated_at timestamptz not null default now(),
+  inactivated_by uuid default auth.uid(),
+  memberships    jsonb not null default '[]'   -- the shared journals they were in, to put back
+);
+alter table public.inactive_people enable row level security;
+revoke all on public.inactive_people from anon, authenticated;
+
 -- Everyone with an account, plus invites nobody has used yet.
+-- (Dropped first: Version 6 added "inactive", and a function's columns can't change in place.)
+drop function if exists public.admin_people();
 create or replace function public.admin_people()
 returns table (user_id uuid, email text, name text, icon text, joined_at timestamptz,
-               last_active timestamptz, admin boolean, blocked boolean, invited_at timestamptz)
+               last_active timestamptz, admin boolean, blocked boolean, invited_at timestamptz,
+               inactive boolean, inactivated_at timestamptz)
 language sql stable security definer set search_path = public, auth as $$
   select u.id, u.email::text, p.name, p.icon, u.created_at,
          greatest(u.last_sign_in_at, (select max(s.updated_at) from auth.sessions s where s.user_id = u.id)),
          exists (select 1 from app_admins a where a.user_id = u.id),
          coalesce(u.banned_until > now(), false),
-         (select i.added_at from invites i where i.email = lower(u.email))
+         (select i.added_at from invites i where i.email = lower(u.email)),
+         x.user_id is not null, x.inactivated_at
   from auth.users u left join profiles p on p.user_id = u.id
+  left join inactive_people x on x.user_id = u.id
   where is_admin()
   union all
-  select null, i.email, null, null, null, null, false, false, i.added_at
+  select null, i.email, null, null, null, null, false, false, i.added_at, false, null
   from invites i
   where is_admin() and not exists (select 1 from auth.users u where lower(u.email) = i.email)
 $$;
@@ -672,6 +669,77 @@ drop policy if exists "member leaves" on public.journal_members;
 create policy "member leaves" on public.journal_members for delete to authenticated
   using (lower(email) = lower(auth.jwt() ->> 'email'));
 
+-- ─── Admin settings ────────────────────────────────────────────────────────
+-- "Keep deleted things for": 7, 15 or 30 days (Admin page). Every wait uses it:
+-- Recently deleted, an inactive person's journals, and nightly database copies.
+-- It counts from when each thing was deleted, so a change applies to
+-- everything already waiting.
+create table if not exists public.app_settings (key text primary key, value jsonb not null);
+alter table public.app_settings enable row level security;
+revoke all on public.app_settings from anon, authenticated;
+insert into public.app_settings (key, value) values ('keep_days', '30') on conflict (key) do nothing;
+
+create or replace function public.keep_days() returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce((select (value #>> '{}')::integer from app_settings where key = 'keep_days'), 30)
+$$;
+grant execute on function public.keep_days() to authenticated;
+create or replace function public.keep_interval() returns interval
+language sql stable as $$ select make_interval(days => public.keep_days()) $$;
+
+
+-- Admins change it on the Admin page. Shortening it means things already
+-- waiting longer than the new number of days go the next night.
+create or replace function public.admin_set_keep_days(d integer) returns void
+language plpgsql security definer set search_path = public as $$
+declare was integer := keep_days();
+begin
+  perform require_admin();
+  if d not in (7, 15, 30) then raise exception 'Choose 7, 15 or 30 days.'; end if;
+  insert into app_settings (key, value) values ('keep_days', to_jsonb(d))
+    on conflict (key) do update set value = excluded.value;
+  perform log_activity('keep_days', null, null, format('Keep deleted things for %s days (was %s)', d, was));
+end $$;
+grant execute on function public.admin_set_keep_days(integer) to authenticated;
+
+-- ─── Activity log ─────────────────────────────────────────────────────────
+-- What happened, who did it and whether it worked: restores, "Delete now",
+-- the nightly clean-up, restores from a backup, inactivating people and other
+-- admin changes, plus anything that failed in the app. Admins read it on the
+-- Admin page. Each line is kept for a year.
+create table if not exists public.activity_log (
+  id         bigint generated always as identity primary key,
+  at         timestamptz not null default now(),
+  actor      uuid default auth.uid(),     -- empty = the nightly job
+  action     text not null,
+  person     uuid,                        -- who it was about, if anyone
+  journal_id text,
+  detail     text,
+  ok         boolean not null default true
+);
+create index if not exists activity_log_at on public.activity_log (at);
+alter table public.activity_log enable row level security;
+revoke all on public.activity_log from anon, authenticated;
+
+create or replace function public.log_activity(a text, who uuid, j text, d text, ok boolean default true) returns void
+language sql security definer set search_path = public as $$
+  insert into activity_log (action, person, journal_id, detail, ok) values (a, who, j, left(d, 500), ok)
+$$;
+revoke execute on function public.log_activity(text, uuid, text, text, boolean) from public, anon, authenticated;
+
+-- The app reports a restore or admin step that failed (a failed step undoes
+-- everything it did, its own log line included, so the app sends this one).
+create or replace function public.log_failure(a text, j text, d text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return; end if;
+  -- At most 50 a day from one person, so it can't fill up.
+  if (select count(*) from activity_log where actor = auth.uid() and not ok and at > now() - interval '1 day') >= 50 then return; end if;
+  insert into activity_log (action, journal_id, detail, ok) values (left(a, 40), left(j, 100), left(d, 500), false);
+end $$;
+revoke execute on function public.log_failure(text, text, text) from public, anon;
+grant execute on function public.log_failure(text, text, text) to authenticated;
+
 -- ─── Recently deleted (30 days) ────────────────────────────────────────────
 -- A delete hides a journal, entry, photo, video or recording instead of wiping
 -- it. A copy of what it held waits here for 30 days, so its owner (or an
@@ -697,7 +765,7 @@ alter table public.trash enable row level security;
 drop policy if exists "read" on public.trash;
 -- A deleted journal: its owner. A deleted entry or file: the journal's owner and editors.
 create policy "read" on public.trash for select to authenticated
-  using (deleted_at > now() - interval '30 days'
+  using (deleted_at > now() - keep_interval()
          and case when kind = 'journal' then journal_role(journal_id) = 'owner'
                   else journal_role(journal_id) in ('owner', 'editor') end);
 revoke all on public.trash from anon, authenticated;
@@ -761,7 +829,7 @@ create or replace function public.restore_deleted(k text, i text) returns void
 language plpgsql security definer set search_path = public as $$
 declare t trash; e record;
 begin
-  select * into t from trash where kind = k and id = i and deleted_at > now() - interval '30 days';
+  select * into t from trash where kind = k and id = i and deleted_at > now() - keep_interval();
   if not found then raise exception 'It is no longer in Recently deleted.'; end if;
   if k = 'journal' then
     if journal_role(i) is distinct from 'owner' then raise exception 'Only the journal''s owner can bring it back.'; end if;
@@ -799,7 +867,7 @@ begin
   end if;
   entry_ids := case k when 'journal' then array(select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour')
                       when 'entry' then array[i] else array[]::text[] end;
-  update trash set data = '{}', deleted_at = now() - interval '31 days'
+  update trash set data = '{}', deleted_at = now() - (keep_interval() + interval '1 day')
    where kind = 'media' and (entry_id = any(entry_ids) or (k = 'media' and id = i));
   delete from trash where (kind = 'entry' and id = any(entry_ids)) or (k = 'journal' and kind = 'journal' and id = i);
 end $$;
@@ -811,13 +879,13 @@ grant execute on function public.erase_deleted(text, text) to authenticated;
 create or replace function public.trash_files_to_remove() returns setof text
 language sql stable security definer set search_path = public as $$
   select t.path from trash t join media m on m.id = t.id and m.deleted
-   where t.kind = 'media' and t.path is not null and t.deleted_at <= now() - interval '30 days'
+   where t.kind = 'media' and t.path is not null and t.deleted_at <= now() - keep_interval()
 $$;
 create or replace function public.empty_old_trash() returns integer
 language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
-  delete from trash where deleted_at <= now() - interval '30 days';
+  delete from trash where deleted_at <= now() - keep_interval();
   get diagnostics n = row_count;
   return n;
 end $$;
@@ -984,6 +1052,8 @@ begin
            coalesce((m ->> 'added_at')::timestamptz, now()), (m ->> 'opened_at')::timestamptz
       from jsonb_array_elements(coalesce(extra -> 'members', '[]')) m
      where m ->> 'email' is not null
+       and not exists (select 1 from inactive_people x join auth.users u on u.id = x.user_id
+                        where lower(u.email) = lower(m ->> 'email'))
     on conflict (journal_id, email) do nothing;
   insert into entry_shares (token, entry_id, created_by, created_at)
     select l ->> 'token', l ->> 'entry_id', (l ->> 'created_by')::uuid, coalesce((l ->> 'created_at')::timestamptz, now())
@@ -993,22 +1063,33 @@ begin
 end $$;
 revoke execute on function public.restore_sharing(text, jsonb) from public, anon, authenticated;
 
-create or replace function public.restore_deleted(k text, i text) returns void
+-- Bring back a journal whole (whoever asks; restore_deleted checks first).
+create or replace function public.restore_journal(i text) returns void
 language plpgsql security definer set search_path = public as $$
 declare t trash; e record;
 begin
-  select * into t from trash where kind = k and id = i and deleted_at > now() - interval '30 days';
+  select * into t from trash where kind = 'journal' and id = i;
+  if not found then return; end if;
+  update journals set data = t.data, deleted = false, updated_at = now_ms() where id = i;
+  delete from trash where kind = 'journal' and id = i;
+  -- Its entries that went with it (deleted up to an hour before it, or after).
+  for e in select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour' loop
+    perform restore_entry_row(e.id);
+  end loop;
+  -- Then its sharing (after the entries, so their private links find them).
+  perform restore_sharing(i, t.extra);
+end $$;
+revoke execute on function public.restore_journal(text) from public, anon, authenticated;
+
+create or replace function public.restore_deleted(k text, i text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t trash;
+begin
+  select * into t from trash where kind = k and id = i and deleted_at > now() - keep_interval();
   if not found then raise exception 'It is no longer in Recently deleted.'; end if;
   if k = 'journal' then
     if journal_role(i) is distinct from 'owner' then raise exception 'Only the journal''s owner can bring it back.'; end if;
-    update journals set data = t.data, deleted = false, updated_at = now_ms() where id = i;
-    delete from trash where kind = 'journal' and id = i;
-    -- Its entries that went with it (deleted up to an hour before it, or after).
-    for e in select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour' loop
-      perform restore_entry_row(e.id);
-    end loop;
-    -- Then its sharing (after the entries, so their private links find them).
-    perform restore_sharing(i, t.extra);
+    perform restore_journal(i);
   elsif k = 'entry' then
     if coalesce(journal_role(t.journal_id), '') not in ('owner', 'editor') then raise exception 'You can''t change that journal.'; end if;
     if exists (select 1 from journals where id = t.journal_id and deleted) then
@@ -1020,6 +1101,9 @@ begin
   else
     raise exception 'Only journals and entries can be brought back here.';
   end if;
+  perform log_activity('restore', null, t.journal_id,
+    case k when 'journal' then 'Journal' else 'Entry' end
+    || case when t.from_backup is not null then ' from the backup of ' || t.from_backup else ' from Recently deleted' end);
 end $$;
 revoke execute on function public.restore_deleted(text, text) from public, anon;
 grant execute on function public.restore_deleted(text, text) to authenticated;
@@ -1044,11 +1128,12 @@ begin
   end if;
   entry_ids := case k when 'journal' then array(select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour')
                       when 'entry' then array[i] else array[]::text[] end;
-  update trash set data = '{}', deleted_at = now() - interval '31 days'
+  update trash set data = '{}', deleted_at = now() - (keep_interval() + interval '1 day')
    where kind = 'media' and (entry_id = any(entry_ids) or (k = 'media' and id = i));
   delete from trash where (kind = 'entry' and id = any(entry_ids)) or (k = 'journal' and kind = 'journal' and id = i);
   perform forget_entry_talk(entry_ids);
   if k = 'journal' then delete from removed_shares where journal_id = i; end if;
+  perform log_activity('delete_now', null, t.journal_id, case k when 'journal' then 'Journal' when 'entry' then 'Entry' else 'Photo, video or recording' end);
 end $$;
 revoke execute on function public.erase_deleted(text, text) from public, anon;
 grant execute on function public.erase_deleted(text, text) to authenticated;
@@ -1057,10 +1142,12 @@ create or replace function public.empty_old_trash() returns integer
 language plpgsql security definer set search_path = public as $$
 declare n integer;
 begin
-  perform forget_entry_talk(array(select id from trash where kind = 'entry' and deleted_at <= now() - interval '30 days'));
-  delete from trash where deleted_at <= now() - interval '30 days';
+  perform forget_entry_talk(array(select id from trash where kind = 'entry' and deleted_at <= now() - keep_interval()));
+  delete from trash where deleted_at <= now() - keep_interval();
   get diagnostics n = row_count;
-  delete from removed_shares where removed_at <= now() - interval '30 days';
+  delete from removed_shares where removed_at <= now() - keep_interval();
+  delete from activity_log where at <= now() - interval '1 year';
+  if n > 0 then perform log_activity('purge', null, null, format('%s things in Recently deleted gone for good after %s days', n, keep_days())); end if;
   return n;
 end $$;
 revoke execute on function public.empty_old_trash() from public, anon, authenticated;
@@ -1131,14 +1218,16 @@ begin
     on conflict do nothing;
   get diagnostics nr = row_count;
   delete from backup_stage;
+  perform log_activity('from_backup', null, null, format('Backup of %s: %s journals, %s entries, %s photos, videos or recordings, %s comments and %s reactions put in Recently deleted', night, nj, ne, nm, nc, nr));
   return format('%s journals, %s entries, %s photos, videos or recordings, %s comments and %s reactions put in Recently deleted', nj, ne, nm, nc, nr);
 end $$;
 revoke execute on function public.stage_backup(date, boolean) from public, anon, authenticated;
 
 -- Names for everyone who wrote, commented or reacted in your journals, even
 -- after they're no longer shared with them.
+drop function if exists public.list_people();
 create or replace function public.list_people()
-returns table (user_id uuid, email text, name text, icon text)
+returns table (user_id uuid, email text, name text, icon text, inactive boolean)
 language sql stable security definer set search_path = public, auth as $$
   with mine as (
     select id, owner_id from journals where not deleted and journal_role(id) is not null
@@ -1151,9 +1240,214 @@ language sql stable security definer set search_path = public, auth as $$
     union select c.user_id from comments c join entries e on e.id = c.entry_id join mine on mine.id = e.journal_id
     union select r.user_id from reactions r join entries e on e.id = r.entry_id join mine on mine.id = e.journal_id
   )
-  select u.id, u.email::text, p.name, p.icon
+  select u.id, u.email::text, p.name, p.icon, exists (select 1 from inactive_people x where x.user_id = u.id)
   from ids join auth.users u on u.id = ids.uid
   left join profiles p on p.user_id = u.id
   where auth.uid() is not null
 $$;
 grant execute on function public.list_people() to authenticated;
+
+-- ─── Version 6: inactive people ──────────────────────────────────────────
+-- An admin makes someone inactive instead of deleting them. They can't sign
+-- in, they come off the shared journals they were in, and their own journals
+-- that nobody else wrote in go to Recently deleted (gone for good after the
+-- "Keep deleted things for" days). Everything they wrote or said in other
+-- people's journals stays, shown greyed out. Reactivate undoes it all while
+-- their journals are still waiting.
+
+-- Which inactivation put a journal in Recently deleted (Reactivate brings it back).
+alter table public.trash add column if not exists inactivation uuid;
+
+-- Delete a journal the way the app does: stop sharing it, then hide its
+-- photos, entries and the journal itself (their copies go to the trash).
+create or replace function public.trash_journal(j text, who uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from journal_members where journal_id = j;
+  delete from entry_shares where entry_id in (select id from entries where journal_id = j);
+  update media set deleted = true, data = '{}', updated_at = now_ms()
+   where not deleted and entry_id in (select id from entries where journal_id = j);
+  update entries set deleted = true, data = '{}', updated_at = now_ms() where journal_id = j and not deleted;
+  update journals set deleted = true, data = '{}', updated_at = now_ms() where id = j and not deleted;
+  update trash set inactivation = who
+   where (kind = 'journal' and id = j) or (kind in ('entry', 'media') and journal_id = j and deleted_at > now() - interval '1 minute');
+end $$;
+revoke execute on function public.trash_journal(text, uuid) from public, anon, authenticated;
+
+-- Did anyone besides its owner write, add to or comment in this journal?
+create or replace function public.others_wrote_in(j text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from entries e join journals o on o.id = e.journal_id
+                  where e.journal_id = j and not e.deleted
+                    and (e.author_id <> o.owner_id or exists (select 1 from unnest(e.contributors) c where c <> o.owner_id)))
+      or exists (select 1 from comments c join entries e on e.id = c.entry_id join journals o on o.id = e.journal_id
+                  where e.journal_id = j and not e.deleted and c.user_id <> o.owner_id)
+$$;
+revoke execute on function public.others_wrote_in(text) from public, anon, authenticated;
+
+-- Inactivate: all of it happens, or none of it does.
+create or replace function public.admin_inactivate(uid uuid) returns text
+language plpgsql security definer set search_path = public, auth as $$
+declare em text; mems jsonb; j record; gone int := 0; kept int := 0;
+begin
+  perform require_admin();
+  if uid = auth.uid() then raise exception 'You can''t make yourself inactive.'; end if;
+  if exists (select 1 from app_admins where user_id = uid) then raise exception 'Remove their admin rights first.'; end if;
+  if exists (select 1 from inactive_people where user_id = uid) then raise exception 'They are already inactive.'; end if;
+  select lower(email) into em from auth.users where id = uid;
+  if em is null then raise exception 'That person is gone.'; end if;
+
+  -- Off every shared journal (remembered, to put back on Reactivate).
+  select coalesce(jsonb_agg(to_jsonb(m)), '[]') into mems from journal_members m where lower(m.email) = em;
+  delete from journal_members where lower(email) = em;
+  insert into inactive_people (user_id, memberships) values (uid, mems);
+
+  -- Their own journals: to Recently deleted unless someone else wrote in them.
+  for j in select id from journals where owner_id = uid and not deleted loop
+    if others_wrote_in(j.id) then kept := kept + 1;
+    else perform trash_journal(j.id, uid); gone := gone + 1; end if;
+  end loop;
+
+  -- Can't sign in, and signed out everywhere.
+  update auth.users set banned_until = timestamptz '2999-01-01' where id = uid;
+  delete from auth.sessions where user_id = uid;
+
+  perform log_activity('inactivate', uid, null,
+    format('Taken off %s shared journals; %s of their journals to Recently deleted; %s kept because others wrote in them',
+           jsonb_array_length(mems), gone, kept));
+  return format('%s|%s|%s', jsonb_array_length(mems), gone, kept);
+end $$;
+revoke execute on function public.admin_inactivate(uuid) from public, anon;
+grant execute on function public.admin_inactivate(uuid) to authenticated;
+
+-- Reactivate: can sign in again, back on their shared journals (those that
+-- still exist), and their journals come back if they are still waiting.
+-- Also lets back in someone blocked before Version 6.
+create or replace function public.admin_reactivate(uid uuid) returns text
+language plpgsql security definer set search_path = public, auth as $$
+declare x inactive_people; em text; back_on int := 0; back int := 0; t record;
+begin
+  perform require_admin();
+  select lower(email) into em from auth.users where id = uid;
+  if em is null then raise exception 'That person is gone.'; end if;
+  update auth.users set banned_until = null where id = uid;
+  select * into x from inactive_people where user_id = uid;
+  if found then
+    delete from inactive_people where user_id = uid;
+    insert into journal_members (journal_id, email, role, added_at, opened_at)
+      select m ->> 'journal_id', em, coalesce(m ->> 'role', 'viewer'),
+             coalesce((m ->> 'added_at')::timestamptz, now()), (m ->> 'opened_at')::timestamptz
+        from jsonb_array_elements(x.memberships) m
+       where exists (select 1 from journals jj where jj.id = m ->> 'journal_id' and not jj.deleted and jj.owner_id <> uid)
+      on conflict (journal_id, email) do nothing;
+    get diagnostics back_on = row_count;
+    for t in select id from trash where kind = 'journal' and inactivation = uid and deleted_at > now() - keep_interval() loop
+      perform restore_journal(t.id); back := back + 1;
+    end loop;
+  end if;
+  perform log_activity('reactivate', uid, null,
+    format('Back on %s shared journals; %s of their journals brought back', back_on, back));
+  return format('%s|%s', back_on, back);
+end $$;
+revoke execute on function public.admin_reactivate(uuid) from public, anon;
+grant execute on function public.admin_reactivate(uuid) to authenticated;
+
+-- Shared journals kept because others wrote in them, whose owner is inactive.
+create or replace function public.admin_kept_journals()
+returns table (journal_id text, journal_name text, journal_color text, owner_id uuid,
+               entries bigint, inactivated_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select j.id, j.data ->> 'name', j.data ->> 'color', j.owner_id,
+         (select count(*) from entries e where e.journal_id = j.id and not e.deleted), x.inactivated_at
+    from journals j join inactive_people x on x.user_id = j.owner_id
+   where is_admin() and not j.deleted
+   order by x.inactivated_at, lower(j.data ->> 'name')
+$$;
+grant execute on function public.admin_kept_journals() to authenticated;
+
+-- Delete one of those journals. It waits in the trash like any other, and
+-- comes back if its owner is reactivated in time.
+create or replace function public.admin_delete_journal(j text) returns void
+language plpgsql security definer set search_path = public as $$
+declare o uuid;
+begin
+  perform require_admin();
+  select owner_id into o from journals where id = j and not deleted;
+  if o is null then raise exception 'That journal is already gone.'; end if;
+  if not exists (select 1 from inactive_people where user_id = o) then
+    raise exception 'Only journals of inactive people can be deleted here.';
+  end if;
+  perform trash_journal(j, o);
+  perform log_activity('delete_journal', o, j, 'Kept journal deleted by an admin');
+end $$;
+revoke execute on function public.admin_delete_journal(text) from public, anon;
+grant execute on function public.admin_delete_journal(text) to authenticated;
+
+-- Give one of those journals to someone else: they become its owner. The
+-- inactive owner can edit it again if they are reactivated.
+create or replace function public.admin_give_journal(j text, to_user uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare o uuid; em text; old_em text;
+begin
+  perform require_admin();
+  select owner_id into o from journals where id = j and not deleted;
+  if o is null then raise exception 'That journal is already gone.'; end if;
+  if not exists (select 1 from inactive_people where user_id = o) then
+    raise exception 'Only journals of inactive people can be given away here.';
+  end if;
+  if exists (select 1 from inactive_people where user_id = to_user) then raise exception 'They are inactive too.'; end if;
+  select lower(email) into em from auth.users where id = to_user;
+  if em is null then raise exception 'That person is gone.'; end if;
+  select lower(email) into old_em from auth.users where id = o;
+  update journals set owner_id = to_user, owner_email = em, updated_at = now_ms() where id = j;
+  delete from journal_members where journal_id = j and lower(email) = em;
+  update inactive_people
+     set memberships = memberships || jsonb_build_array(jsonb_build_object('journal_id', j, 'email', old_em, 'role', 'editor', 'added_at', now()))
+   where user_id = o;
+  perform log_activity('give_journal', o, j, 'Given to ' || em);
+end $$;
+revoke execute on function public.admin_give_journal(text, uuid) from public, anon;
+grant execute on function public.admin_give_journal(text, uuid) to authenticated;
+
+-- Deleting someone in the Supabase dashboard would wipe everything they ever
+-- wrote, in every journal. Stop it: make them inactive in the app instead.
+-- (To really delete someone, run `set app.allow_delete_person = 'yes';` first
+-- in the same SQL Editor query.)
+create or replace function public.no_deleting_people() returns trigger
+language plpgsql as $$
+begin
+  if coalesce(current_setting('app.allow_delete_person', true), '') <> 'yes' then
+    raise exception 'Don''t delete people here: it would erase everything they wrote. Use Inactivate on the app''s Admin page.';
+  end if;
+  return old;
+end $$;
+drop trigger if exists no_deleting_people on auth.users;
+create trigger no_deleting_people before delete on auth.users for each row execute function public.no_deleting_people();
+
+-- What would go the next night if the wait were d days: things in Recently
+-- deleted, and journals of inactive people among them.
+create or replace function public.admin_keep_preview(d integer)
+returns table (items bigint, journals bigint, inactive_journals bigint)
+language sql stable security definer set search_path = public as $$
+  select count(*), count(*) filter (where kind = 'journal'),
+         count(*) filter (where kind = 'journal' and inactivation is not null)
+    from trash
+   where is_admin() and kind in ('journal', 'entry')
+     and deleted_at <= now() - make_interval(days => d)
+$$;
+grant execute on function public.admin_keep_preview(integer) to authenticated;
+
+-- The Activity log for the Admin page (the last year, newest first).
+create or replace function public.admin_activity()
+returns table (at timestamptz, actor uuid, action text, person uuid, journal_id text, journal_name text, detail text, ok boolean)
+language sql stable security definer set search_path = public as $$
+  select l.at, l.actor, l.action, l.person, l.journal_id, coalesce(j.data ->> 'name', t.data ->> 'name'), l.detail, l.ok
+    from activity_log l
+    left join journals j on j.id = l.journal_id
+    left join trash t on t.kind = 'journal' and t.id = l.journal_id
+   where is_admin() and l.at > now() - interval '1 year'
+   order by l.at desc
+   limit 1000
+$$;
+grant execute on function public.admin_activity() to authenticated;
+

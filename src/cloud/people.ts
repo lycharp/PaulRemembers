@@ -14,6 +14,8 @@ export interface Person {
   name?: string;
   /** An emoji, or 'color:#rrggbb' for a coloured circle with their initial. */
   icon?: string;
+  /** An admin made them inactive: shown greyed out, with "(inactive)" on hover. */
+  inactive?: boolean;
 }
 
 interface PeopleCache {
@@ -33,11 +35,12 @@ export async function refreshPeople(sb: SupabaseClient = supabase()) {
     sb.from('journal_members').select('journal_id, email').order('added_at'),
   ]);
   if (error) return;
-  const people: Person[] = ((data ?? []) as { user_id: string; email: string | null; name: string | null; icon: string | null }[]).map((r) => ({
+  const people: Person[] = ((data ?? []) as { user_id: string; email: string | null; name: string | null; icon: string | null; inactive?: boolean }[]).map((r) => ({
     id: r.user_id,
     email: r.email ?? undefined,
     name: r.name?.trim() || undefined,
     icon: r.icon || undefined,
+    inactive: r.inactive || undefined,
   }));
   const rows = (members.data ?? []) as { journal_id: string; email: string }[];
   const byJournal: Record<string, string[]> = {};
@@ -84,6 +87,9 @@ export function usePeople(): People {
 
 /** What to call someone: their chosen name, else the start of their email. */
 export const nameOf = (p?: Person) => p?.name || p?.email?.split('@')[0] || 'Someone';
+
+/** Their name, with "(inactive)" after it if an admin made them inactive. */
+export const nameWithState = (p?: Person) => nameOf(p) + (p?.inactive ? ' (inactive)' : '');
 
 /** Someone who hasn't picked an icon gets a coloured circle that stays the same for them. */
 export function defaultIcon(id: string) {

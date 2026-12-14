@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useCloud } from '../cloud/cloud';
 import {
-  adminPeople, adminRemoveMember, adminRequests, adminShares, adminTotals, adminUsage, approveRequest, declineRequest,
-  refreshAdmin, setAdmin, setBlocked, useAdmin,
-  type AdminPerson, type AdminRequest, type AdminShare, type AdminTotals, type AdminUsage,
+  adminActivity, adminDeleteJournal, adminGiveJournal, adminKeptJournals, adminPeople, adminRemoveMember, adminRequests,
+  adminShares, adminTotals, adminUsage, approveRequest, declineRequest, getKeepDays, inactivate, KEEP_CHOICES, keepPreview,
+  reactivate, refreshAdmin, setAdmin, setKeepDays, useAdmin,
+  type Activity, type AdminPerson, type AdminRequest, type AdminShare, type AdminTotals, type AdminUsage, type KeptJournal,
 } from '../cloud/admin';
+import { refreshKeepDays } from '../cloud/trash';
 import { addInvite, removeInvite } from '../cloud/sharing';
 import type { Person } from '../cloud/people';
 import { appInvite } from '../inviteEmail';
 import { JournalDot } from '../journals';
 import { PersonIcon } from './People';
+import { Fold } from './Fold';
 import { askSure } from './Confirm';
 import { errText, SendInvite, useMyName } from './Sharing';
 
@@ -38,13 +41,13 @@ function size(bytes: number): string {
 }
 
 const asPerson = (p?: AdminPerson): Person | undefined =>
-  p?.user_id ? { id: p.user_id, email: p.email, name: p.name ?? undefined, icon: p.icon ?? undefined } : undefined;
+  p?.user_id ? { id: p.user_id, email: p.email, name: p.name ?? undefined, icon: p.icon ?? undefined, inactive: p.inactive || undefined } : undefined;
 const nameFor = (p?: AdminPerson, email?: string) => p?.name || (p?.email ?? email ?? 'Someone').split('@')[0];
 
 function Who({ p, email }: { p?: AdminPerson; email?: string }) {
   const person = asPerson(p);
   return (
-    <span className="member-person">
+    <span className={`member-person ${p?.inactive ? 'inactive' : ''}`} title={p?.inactive ? 'Inactive' : undefined}>
       {person ? <PersonIcon id={person.id} person={person} /> : <span className="person-icon emoji small faded">✉</span>}
       {person ? nameFor(p) : email ?? p?.email}
     </span>
@@ -62,7 +65,11 @@ export function AdminPage() {
   const [shares, setShares] = useState<AdminShare[]>();
   const [usage, setUsage] = useState<AdminUsage[]>();
   const [totals, setTotals] = useState<AdminTotals>();
+  const [kept, setKept] = useState<KeptJournal[]>();
+  const [keep, setKeep] = useState<number>();
+  const [activity, setActivity] = useState<Activity[]>();
   const [error, setError] = useState('');
+  const [v6Error, setV6Error] = useState('');
 
   const reload = async () => {
     try {
@@ -71,6 +78,14 @@ export function AdminPage() {
       setError('');
     } catch (e) {
       setError(errText(e));
+    }
+    // Version 6 parts load on their own, so the rest still works before setup.sql is re-run.
+    try {
+      const [k, d, a] = await Promise.all([adminKeptJournals(), getKeepDays(), adminActivity()]);
+      setKept(k); setKeep(d); setActivity(a);
+      setV6Error('');
+    } catch (e) {
+      setV6Error(errText(e));
     }
   };
   useEffect(() => {
@@ -103,9 +118,13 @@ export function AdminPage() {
       <p className="muted">Only admins see this page. It shows counts and dates only, never what anyone wrote.</p>
       {error && <p className="notice error">{error}</p>}
       <Requests requests={requests} byId={byId} act={act} />
-      <People people={people} me={cloud.user.id} act={act} />
+      {v6Error && <p className="notice error">Inactive people, the waiting time and the Activity log: {v6Error}</p>}
+      <People people={people} me={cloud.user.id} keep={keep ?? 30} act={act} />
+      <Kept kept={kept} people={people} byId={byId} keep={keep ?? 30} act={act} />
       <Sharing shares={shares} byId={byId} byEmail={byEmail} act={act} />
       <Usage usage={usage} totals={totals} byId={byId} />
+      <KeepSetting keep={keep} act={act} />
+      <ActivityLog activity={activity} byId={byId} />
     </div>
   );
 }
@@ -115,8 +134,7 @@ type Act = (fn: () => Promise<unknown>) => Promise<void>;
 function Requests({ requests, byId, act }: { requests?: AdminRequest[]; byId: Map<string, AdminPerson>; act: Act }) {
   const waiting = (requests ?? []).filter((r) => r.status === 'waiting');
   return (
-    <section className="card pad">
-      <h3>Invite requests {waiting.length > 0 && <span className="count-dot">{waiting.length}</span>}</h3>
+    <Fold id="admin-requests" title={<>Invite requests {waiting.length > 0 && <span className="count-dot">{waiting.length}</span>}</>} summary={!requests ? undefined : waiting.length ? `${waiting.length} waiting` : 'None waiting'} open={waiting.length > 0}>
       <p className="muted small">People who want to share a journal with someone who isn't in Paul Remembers yet.</p>
       {!requests ? <p className="muted small">Loading…</p> : !waiting.length ? <p className="muted small">No requests waiting.</p> : waiting.map((r) => (
         <div key={r.journal_id + r.email} className="request row">
@@ -130,19 +148,22 @@ function Requests({ requests, byId, act }: { requests?: AdminRequest[]; byId: Ma
         </div>
       ))}
       {waiting.length > 0 && <p className="muted small">Approve invites them and shares the journal in one step. The person who asked can then press <strong>Send invite</strong> next to their name to email them, or you can send an invite to the app from People.</p>}
-    </section>
+    </Fold>
   );
 }
 
-function People({ people, me, act }: { people?: AdminPerson[]; me: string; act: Act }) {
+function People({ people, me, keep, act }: { people?: AdminPerson[]; me: string; keep: number; act: Act }) {
   const myName = useMyName();
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
+  const [done, setDone] = useState('');
   // Just invited: their invite email is sent by itself once they show in the list.
   const [justInvited, setJustInvited] = useState<string>();
   const [sent, setSent] = useState<Record<string, string>>({});
+  // Active people A to Z, then invites not used yet, then inactive people A to Z.
+  const group = (p: AdminPerson) => (p.inactive || p.blocked ? 2 : p.user_id ? 0 : 1);
   const sorted = [...(people ?? [])].sort((a, b) =>
-    (a.user_id === me ? -1 : b.user_id === me ? 1 : 0) || (+!a.user_id - +!b.user_id) || nameFor(a).localeCompare(nameFor(b)));
+    group(a) - group(b) || nameFor(a).localeCompare(nameFor(b), undefined, { sensitivity: 'base' }));
 
   const invite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,8 +175,7 @@ function People({ people, me, act }: { people?: AdminPerson[]; me: string; act: 
   };
 
   return (
-    <section className="card pad">
-      <h3>People</h3>
+    <Fold id="admin-people" title="People" summary={people && `${people.filter((p) => p.user_id && !p.inactive).length} active${people.some((p) => p.inactive) ? `, ${people.filter((p) => p.inactive).length} inactive` : ''}`}>
       <p className="muted small">Everyone who can use Paul Remembers. Only people here can create an account. Anyone an admin shares a journal with is added for you.</p>
       {!people ? <p className="muted small">Loading…</p> : (
         <ul className="plain admin-list">
@@ -164,11 +184,11 @@ function People({ people, me, act }: { people?: AdminPerson[]; me: string; act: 
               <span className="grow">
                 <strong><Who p={p} /></strong>{' '}
                 {p.admin && <span className="pill admin">Admin</span>}
-                {p.blocked && <span className="pill blocked">Blocked</span>}
+                {p.inactive ? <span className="pill blocked">Inactive</span> : p.blocked && <span className="pill blocked">Blocked</span>}
                 {!p.user_id && <span className="pill wait">Invited</span>}
                 <span className="muted small block-line">
                   {p.user_id
-                    ? `${p.email} · joined ${when(p.joined_at)} · ${p.blocked ? "can't sign in" : p.last_active ? `last active ${when(p.last_active)}` : 'not active yet'}`
+                    ? `${p.email} · joined ${when(p.joined_at)} · ${p.inactive ? `inactive since ${when(p.inactivated_at ?? null)}` : p.blocked ? "can't sign in" : p.last_active ? `last active ${when(p.last_active)}` : 'not active yet'}`
                     : `invited ${when(p.invited_at)} · hasn't joined yet${sent[p.email] ? ` · ${sent[p.email]}${/…$|not sent/.test(sent[p.email]) ? '' : ' ✓'}` : ''}`}
                 </span>
               </span>
@@ -182,9 +202,20 @@ function People({ people, me, act }: { people?: AdminPerson[]; me: string; act: 
                   : <button className="btn small ghost" onClick={() => confirm(`Make ${nameFor(p)} an admin? They'll see this page and can invite people.`) && act(() => setAdmin(p.user_id!, true))}>Make admin</button>
               )}
               {p.user_id && p.user_id !== me && !p.admin && (
-                p.blocked
-                  ? <button className="btn small ghost" onClick={() => act(() => setBlocked(p.user_id!, false))}>Unblock</button>
-                  : <button className="btn small ghost danger" onClick={async () => (await askSure({ message: `Block ${nameFor(p)}? They are signed out and can't sign in until you unblock them. Nothing is deleted.`, yes: 'Yes, block', final: false, note: 'You can unblock them later.' })) && act(() => setBlocked(p.user_id!, true))}>Block</button>
+                p.blocked || p.inactive
+                  ? <button className="btn small ghost" onClick={async () => (await askSure({
+                      message: <>Reactivate <strong>{nameFor(p)}</strong>? They can sign in again and are put back on the shared journals they were in (those that still exist). Their own journals come back if they are still in Recently deleted.</>,
+                      yes: 'Yes, reactivate', final: false })) && act(async () => {
+                      const [on, back] = await reactivate(p.user_id!);
+                      setDone(`${nameFor(p)} is active again: back on ${plural(on, 'shared journal')}, ${plural(back, 'of their journals', 'of their journals')} brought back.`);
+                    })}>Reactivate</button>
+                  : <button className="btn small ghost danger" onClick={async () => (await askSure({
+                      message: <>Make <strong>{nameFor(p)}</strong> inactive? They are signed out, can't sign in, and come off every shared journal they're in. Their own journals that nobody else wrote in go to Recently deleted and are deleted for good after {keep} days. Journals others wrote in are kept and listed under <strong>Kept journals</strong>. Everything they wrote or said in other people's journals stays, greyed out.</>,
+                      yes: 'Yes, make inactive', final: false,
+                      note: <>Reactivate brings it all back, as long as it's within {keep} days.</> })) && act(async () => {
+                      const [off, gone, keptN] = await inactivate(p.user_id!);
+                      setDone(`${nameFor(p)} is inactive: taken off ${plural(off, 'shared journal')}, ${plural(gone, 'journal')} to Recently deleted, ${plural(keptN, 'journal')} kept.`);
+                    })}>Inactivate</button>
               )}
             </li>
           ))}
@@ -195,7 +226,141 @@ function People({ people, me, act }: { people?: AdminPerson[]; me: string; act: 
         <button className="btn">Invite</button>
       </form>
       {msg && <p className="small">{msg}</p>}
-    </section>
+      {done && <p className="small notice">{done}</p>}
+    </Fold>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Shared journals of inactive people that were kept because others wrote in them. */
+function Kept({ kept, people, byId, keep, act }: { kept?: KeptJournal[]; people?: AdminPerson[]; byId: Map<string, AdminPerson>; keep: number; act: Act }) {
+  const [giving, setGiving] = useState<string>();
+  const [to, setTo] = useState('');
+  if (!kept?.length) return null;
+  const active = (people ?? []).filter((p) => p.user_id && !p.inactive && !p.blocked).sort((a, b) => nameFor(a).localeCompare(nameFor(b)));
+  return (
+    <Fold id="admin-kept" title="Kept journals" summary={plural(kept.length, 'journal')}>
+      <p className="muted small">Journals of inactive people that others wrote or commented in, so they weren't deleted. Keep them, give one to someone else (they become its owner), or delete it.</p>
+      <ul className="plain admin-list">
+        {kept.map((k) => {
+          const owner = byId.get(k.owner_id);
+          const name = k.journal_name ?? 'Untitled journal';
+          return (
+            <li key={k.journal_id}>
+              <div className="row">
+                <strong className="grow"><JournalDot color={k.journal_color ?? undefined} /> {name}</strong>
+                <span className="muted small"><Who p={owner} /></span>
+              </div>
+              <div className="row">
+                <span className="grow muted small">{plural(k.entries, 'entry', 'entries')} · kept since {when(k.inactivated_at)}</span>
+                {giving === k.journal_id ? (
+                  <>
+                    <select className="text-input" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Give to">
+                      <option value="">Give to…</option>
+                      {active.map((p) => <option key={p.user_id} value={p.user_id!}>{nameFor(p)} ({p.email})</option>)}
+                    </select>
+                    <button className="btn small primary" disabled={!to} onClick={async () => {
+                      const who = byId.get(to);
+                      if (!(await askSure({ message: <>Give “{name}” to <strong>{nameFor(who)}</strong>? They become its owner and can rename, share or delete it. Everyone it's shared with keeps their access.</>, yes: 'Yes, give it', final: false }))) return;
+                      await act(() => adminGiveJournal(k.journal_id, to));
+                      setGiving(undefined); setTo('');
+                    }}>Give</button>
+                    <button className="btn small ghost" onClick={() => { setGiving(undefined); setTo(''); }}>Cancel</button>
+                  </>
+                ) : (
+                  <>
+                    <button className="btn small ghost" onClick={() => { setGiving(k.journal_id); setTo(''); }}>Give to…</button>
+                    <button className="btn small ghost danger" onClick={async () => (await askSure({
+                      message: <>Delete “{name}”? Nobody will see it any more. It waits in Recently deleted for {keep} days, then it's deleted for good with everything in it, including what others wrote.</>,
+                      yes: 'Yes, delete', final: false,
+                      note: <>Reactivating {nameFor(owner)} within {keep} days brings it back.</> })) && act(() => adminDeleteJournal(k.journal_id))}>Delete</button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Fold>
+  );
+}
+
+/** "Keep deleted things for": one wait for everything. */
+function KeepSetting({ keep, act }: { keep?: number; act: Act }) {
+  const [msg, setMsg] = useState('');
+  if (keep === undefined) return null;
+  const choose = async (d: number) => {
+    if (d === keep) return;
+    let warning = '';
+    if (d < keep) {
+      const p = await keepPreview(d).catch(() => undefined);
+      if (p?.items) warning = ` ${plural(p.items, 'journal or entry', 'journals and entries')} deleted more than ${d} days ago will be deleted for good tonight${p.inactiveJournals ? `, including ${plural(p.inactiveJournals, 'journal')} of inactive people` : ''}.`;
+    }
+    if (!(await askSure({ message: <>Keep deleted things for {d} days instead of {keep}?{warning}</>, yes: `Yes, ${d} days`, final: !!warning }))) return;
+    await act(async () => {
+      await setKeepDays(d);
+      await refreshKeepDays();
+    });
+    setMsg(`Now ${d} days. It counts from when each thing was deleted, so it applies to everything already waiting.`);
+  };
+  return (
+    <Fold id="admin-keep" title="Keep deleted things for" summary={`${keep} days`}>
+      <p className="muted small">One wait for everything: how long deleted journals and entries stay in Recently deleted, how long an inactive person's journals wait before they're deleted for good, and how many nights of database backups are kept. It counts from when each thing was deleted, so changing it applies to everything already waiting.</p>
+      <div className="row" role="group" aria-label="Keep deleted things for">
+        {KEEP_CHOICES.map((d) => (
+          <button key={d} className={`btn small ${d === keep ? 'primary' : 'ghost'}`} aria-pressed={d === keep} onClick={() => void choose(d)}>{d} days</button>
+        ))}
+      </div>
+      <p className="muted small">Backblaze keeps earlier copies of photos and videos for 30 days whatever you choose here (that's set in Backblaze itself).</p>
+      {msg && <p className="small">{msg}</p>}
+    </Fold>
+  );
+}
+
+const ACTIONS: Record<string, string> = {
+  restore: 'Restored',
+  delete_now: 'Deleted now',
+  purge: 'Cleared Recently deleted',
+  from_backup: 'Restore from nightly backup',
+  inactivate: 'Made inactive',
+  reactivate: 'Reactivated',
+  give_journal: 'Gave a kept journal away',
+  delete_journal: 'Deleted a kept journal',
+  keep_days: 'Changed how long deleted things are kept',
+};
+
+const FAILED: Record<string, string> = {
+  restore: 'Restore', delete_now: 'Delete now', inactivate: 'Inactivate', reactivate: 'Reactivate',
+  give_journal: 'Give a kept journal away', delete_journal: 'Delete a kept journal', keep_days: 'Change how long deleted things are kept',
+};
+
+/** What happened, who did it, and whether it worked (kept a year). */
+function ActivityLog({ activity, byId }: { activity?: Activity[]; byId: Map<string, AdminPerson> }) {
+  const [shown, setShown] = useState(25);
+  if (!activity) return null;
+  return (
+    <Fold id="admin-activity" title="Activity" summary={activity[0] ? `Latest ${when(activity[0].at)}` : 'Nothing yet'}>
+      <p className="muted small">Restores, deletes, the nightly clean-up and admin changes, and anything that failed. Kept for a year.</p>
+      {!activity.length ? <p className="muted small">Nothing yet.</p> : (
+        <ul className="plain admin-list activity-list">
+          {activity.slice(0, shown).map((a, i) => (
+            <li key={i} className={a.ok ? '' : 'failed'}>
+              <div className="row">
+                <strong className="grow">{a.ok ? ACTIONS[a.action] ?? a.action : `✗ Failed: ${FAILED[a.action] ?? ACTIONS[a.action] ?? a.action}`}{a.journal_name ? ` · ${a.journal_name}` : ''}</strong>
+                <span className="muted small">{when(a.at)}, {new Date(a.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+              </div>
+              <div className="muted small">
+                {a.actor ? <Who p={byId.get(a.actor)} /> : 'Nightly job'}
+                {a.person && a.person !== a.actor && <> · about <Who p={byId.get(a.person)} /></>}
+                {a.detail && <> · {a.detail}</>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {activity.length > shown && <button className="btn small ghost" onClick={() => setShown(shown + 50)}>Show more</button>}
+    </Fold>
   );
 }
 
@@ -203,8 +368,7 @@ function Sharing({ shares, byId, byEmail, act }: { shares?: AdminShare[]; byId: 
   const journals = new Map<string, AdminShare[]>();
   for (const s of shares ?? []) journals.set(s.journal_id, [...(journals.get(s.journal_id) ?? []), s]);
   return (
-    <section className="card pad">
-      <h3>Sharing</h3>
+    <Fold id="admin-sharing" title="Sharing" summary={shares && (journals.size ? plural(journals.size, 'shared journal') : 'None yet')}>
       <p className="muted small">Every journal that's shared, and with whom.</p>
       {!shares ? <p className="muted small">Loading…</p> : !journals.size ? <p className="muted small">No journals are shared yet.</p> : (
         <ul className="plain admin-list">
@@ -224,15 +388,14 @@ function Sharing({ shares, byId, byEmail, act }: { shares?: AdminShare[]; byId: 
           })}
         </ul>
       )}
-    </section>
+    </Fold>
   );
 }
 
 function Usage({ usage, totals, byId }: { usage?: AdminUsage[]; totals?: AdminTotals; byId: Map<string, AdminPerson> }) {
   const bar = (used: number, of: number) => <div className="usage-bar"><i style={{ width: `${Math.min(100, (used / of) * 100)}%` }} /></div>;
   return (
-    <section className="card pad">
-      <h3>Usage</h3>
+    <Fold id="admin-usage" title="Usage" summary={totals && `${size(totals.file_bytes)} of files`}>
       {totals && (
         <>
           <div className="stats">
@@ -259,6 +422,6 @@ function Usage({ usage, totals, byId }: { usage?: AdminUsage[]; totals?: AdminTo
           ))}
         </ul>
       )}
-    </section>
+    </Fold>
   );
 }

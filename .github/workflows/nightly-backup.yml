@@ -3,9 +3,10 @@ name: Nightly backup
 # Every night: copies the whole online database and every photo, video and
 # voice recording to a private Backblaze B2 bucket, encrypted with
 # BACKUP_PASSWORD. B2 keeps the old copy of any file that changes or goes
-# away for 30 days (a lifecycle rule on the bucket), and database copies are
-# kept for 30 nights. Then it empties Recently deleted of anything older than
-# 30 days. Setup and how to bring things back: docs/BACKUPS.md.
+# away for 30 days (a lifecycle rule on the bucket). Database copies are kept
+# for the Admin page's "Keep deleted things for" (7, 15 or 30 nights), and it
+# empties Recently deleted of anything older than that. Setup and how to bring
+# things back: docs/BACKUPS.md.
 # If anything goes wrong the run fails and GitHub emails the repo owner.
 
 on:
@@ -91,20 +92,25 @@ jobs:
           for f in roles.sql.gz schema.sql.gz data.sql.gz; do rclone cat "safe:db/$NIGHT/$f" | gunzip | tail -c 1 > /dev/null; done
           echo "Tonight's copy unlocks and reads back correctly."
 
-      - name: Remove database copies older than 30 nights
+      - name: Remove database copies older than "Keep deleted things for"
         if: steps.setup.outputs.skip == 'false'
         run: |
-          rclone delete safe:db --min-age 31d --b2-hard-delete
+          set -euo pipefail
+          # The Admin page setting (7, 15 or 30); 30 if the database doesn't have it yet.
+          days=$($PSQL -At "$SUPABASE_DB_URL" -c "select public.keep_days()" 2>/dev/null || echo 30)
+          case "$days" in 7|15|30) ;; *) days=30 ;; esac
+          echo "Keeping $days nights."
+          rclone delete safe:db --min-age "$((days + 1))d" --b2-hard-delete
           rclone rmdirs safe:db --leave-root
           echo "Nights kept: $(rclone lsf safe:db --dirs-only | wc -l)"
 
-      - name: Empty Recently deleted of anything older than 30 days
+      - name: Empty Recently deleted of anything older than "Keep deleted things for"
         if: steps.setup.outputs.skip == 'false'
         run: |
           set -euo pipefail
           ready=$($PSQL -At "$SUPABASE_DB_URL" -c "select to_regclass('public.trash') is not null")
           if [ "$ready" != "t" ]; then echo "::warning::Recently deleted isn't in the online database yet (run supabase/setup.sql)."; exit 0; fi
           $PSQL -At "$SUPABASE_DB_URL" -c "select * from public.trash_files_to_remove()" > old-files.txt
-          echo "Files whose 30 days are up: $(grep -c . old-files.txt || true)"
+          echo "Files whose time is up: $(grep -c . old-files.txt || true)"
           if [ -s old-files.txt ]; then rclone delete supa:media --files-from old-files.txt; fi
           echo "Recently deleted items cleared: $($PSQL -At "$SUPABASE_DB_URL" -c "select public.empty_old_trash()")"
