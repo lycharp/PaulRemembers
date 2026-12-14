@@ -160,8 +160,10 @@ function People({ people, me, keep, act }: { people?: AdminPerson[]; me: string;
   // Just invited: their invite email is sent by itself once they show in the list.
   const [justInvited, setJustInvited] = useState<string>();
   const [sent, setSent] = useState<Record<string, string>>({});
+  // Active people A to Z, then invites not used yet, then inactive people A to Z.
+  const group = (p: AdminPerson) => (p.inactive || p.blocked ? 2 : p.user_id ? 0 : 1);
   const sorted = [...(people ?? [])].sort((a, b) =>
-    (a.user_id === me ? -1 : b.user_id === me ? 1 : 0) || (+!a.user_id - +!b.user_id) || nameFor(a).localeCompare(nameFor(b)));
+    group(a) - group(b) || nameFor(a).localeCompare(nameFor(b), undefined, { sensitivity: 'base' }));
 
   const invite = async (e: React.FormEvent) => {
     e.preventDefault();
