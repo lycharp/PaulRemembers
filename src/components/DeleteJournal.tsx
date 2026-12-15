@@ -8,7 +8,7 @@ import { db, deleteJournal, deleteJournalsAndEntries, isSystemJournal, orphansJo
 import { Dialog } from './Sharing';
 import { CanUndo } from './Confirm';
 import { IosSaveTip } from './IosSaveTip';
-import { BackupProgress, ReadyToSave, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, TooBigNotice, useBackupSaver, useBackupTooBig } from './SaveBackup';
 
 type Choice = 'move' | 'orphans' | 'delete';
 
@@ -44,6 +44,7 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
   const shared = sharedByMe(journal);
   const deleting = entries > 0 && choice === 'delete';
 
+  const big = useBackupTooBig([journal.id]);
   const saver = useBackupSaver(async (saved, b) => {
     await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
     setBackedUp(true);
@@ -134,9 +135,10 @@ export function DeleteJournalDialog({ journal, journals, entries, onClose }: {
         <>
           <p className="muted small"><strong>Step 1:</strong> download a backup, so you can bring it back later with Restore from backup.</p>
           <div className="row">
-            <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
+            <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy || big.tooBig} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
           </div>
-          {!saver.ready && <IosSaveTip after={backedUp} />}
+          {big.tooBig && <TooBigNotice bytes={big.bytes} />}
+          {!saver.ready && !big.tooBig && <IosSaveTip after={backedUp} />}
           <BackupProgress progress={saver.progress} />
           <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
           <p className="muted small"><strong>Step 2:</strong> delete when you are ready.</p>

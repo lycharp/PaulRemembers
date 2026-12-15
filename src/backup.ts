@@ -33,6 +33,29 @@ export interface BuiltBackup {
   sharesIncluded: boolean;
 }
 
+/**
+ * iPhone and iPad: a backup bigger than this isn't offered there. iPhone gives
+ * web apps no way to know how big a file it can save, and big backups (about
+ * 650 MB) failed without a word, so this is a careful guess.
+ */
+export const PHONE_BACKUP_LIMIT = 400e6;
+
+/**
+ * About how big a backup would be: the photos, videos and recordings in your
+ * own journals (or just the given ones). Quick: no file is read.
+ */
+export async function backupSize(journalIds?: string[]): Promise<number> {
+  const only = journalIds && new Set(journalIds);
+  const kept = new Set((await db.journals.toArray()).filter((j) => isOwnJournal(j) && (!only || only.has(j.id))).map((j) => j.id));
+  const entryIds = (await db.entries.toArray()).filter((e) => kept.has(e.journalId)).map((e) => e.id);
+  let bytes = 0;
+  await db.media.where('entryId').anyOf(entryIds).each((m) => { bytes += m.blob?.size ?? 0; });
+  return bytes;
+}
+
+/** This device can't be trusted to save a backup this big. */
+export const tooBigHere = (bytes: number) => isIPhoneOrIPad() && bytes > PHONE_BACKUP_LIMIT;
+
 /** A backup of every journal, or of just the given ones. */
 export async function buildBackup(journalIds?: string[], onProgress?: Progress): Promise<BuiltBackup> {
   const only = journalIds && new Set(journalIds);

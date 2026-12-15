@@ -1,17 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { allowFolder, getDaily, nextSlot, runDailyIfDue, saveDailyByDownload, saveDailyToFolder, type Waiting } from '../autoBackup';
+import { allowFolder, checkUnfinished, getDaily, nextSlot, runDailyIfDue, saveDailyByDownload, saveDailyToFolder, UNFINISHED, type Waiting } from '../autoBackup';
 import { useCloud } from '../cloud/cloud';
-import { getSetting } from '../db';
+import { db, getSetting } from '../db';
 import { shareFirst } from '../backup';
-import { BackupReminder } from './BackupReminder';
+import { go } from '../util';
+import { openSection } from './Fold';
 import { isIPhoneOrIPad } from './IosSaveTip';
 
 /**
  * Runs the daily backup when it is due: when the app opens, when it comes back
  * to the front, and at the chosen time while it is open. Shows a bar only when
- * the person has to tap something. Otherwise it may show the weekly
- * "time for a backup" reminder.
+ * the person has to tap something. Otherwise it may say that the last backup
+ * didn't finish (iPhone closed the app while saving it).
  */
 export function DailyBackupBar() {
   const cloud = useCloud();
@@ -19,6 +20,7 @@ export function DailyBackupBar() {
   const [later, setLater] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState('');
   const cfg = useLiveQuery(() => getDaily(), []);
   const last = useLiveQuery(() => getSetting<number>('lastDailyBackup'), []);
   const waitingRef = useRef(waiting);
@@ -54,15 +56,19 @@ export function DailyBackupBar() {
       </div>
     );
   // Nothing to save right now: maybe suggest a backup (once a week).
-  if (waiting.kind === 'none' || later || !cfg?.on) return <BackupReminder />;
+  if (waiting.kind === 'none' || later || !cfg?.on) return <UnfinishedBar />;
 
   const save = async () => {
     setBusy(true);
+    setErr('');
     let done = true;
     try {
       if (waiting.kind === 'save') {
         // On iPhone and iPad this opens the Share sheet; closing it keeps the bar.
-        done = await saveDailyByDownload(waiting);
+        done = await saveDailyByDownload(waiting).catch((e) => {
+          setErr(e instanceof Error ? e.message : String(e));
+          return false;
+        });
         if (done && !shareFirst()) setSaved(true);
       } else if (waiting.kind === 'allow') {
         if (await allowFolder()) await saveDailyToFolder();
@@ -76,10 +82,34 @@ export function DailyBackupBar() {
   return (
     <div className="update-bar" role="status">
       <span className="wrap">
-        {waiting.kind === 'allow' ? <>Time for your daily backup. Allow saving to “{waiting.folder}”.</> : shareFirst() ? <>Your daily backup is ready. Tap <strong>Save</strong>, then <strong>Save to Files</strong>.</> : <>Your daily backup is ready.</>}
+        {err ? <>Your daily backup couldn’t be saved ({err}). Tap <strong>Save</strong> to try again.</> : waiting.kind === 'allow' ? <>Time for your daily backup. Allow saving to “{waiting.folder}”.</> : shareFirst() ? <>Your daily backup is ready. Tap <strong>Save</strong>, then <strong>Save to Files</strong>.</> : <>Your daily backup is ready.</>}
       </span>
       <button className="btn primary" onClick={save} disabled={busy}>{waiting.kind === 'allow' ? 'Allow and save' : 'Save'}</button>
       <button className="link" onClick={() => setLater(true)}>Later</button>
+    </div>
+  );
+}
+
+/**
+ * "Your last backup didn't finish": iPhone closed the app while a backup was
+ * being made or saved, so nothing could say so at the time.
+ */
+function UnfinishedBar() {
+  useEffect(() => void checkUnfinished(), []);
+  const at = useLiveQuery(() => getSetting<number>(UNFINISHED), []);
+  if (!at) return null;
+  const close = () => db.settings.delete(UNFINISHED);
+  const again = () => {
+    void close();
+    openSection('backup');
+    go('/settings');
+    setTimeout(() => document.getElementById('backup')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  };
+  return (
+    <div className="update-bar" role="status">
+      <span className="wrap">Your last backup didn’t finish. {isIPhoneOrIPad() ? 'Try again, or make one on a PC or Mac.' : 'Please try again.'}</span>
+      <button className="btn primary" onClick={again}>Try again</button>
+      <button className="link" onClick={close}>OK</button>
     </div>
   );
 }

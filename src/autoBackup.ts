@@ -13,8 +13,8 @@
  *   so a bar asks the person to tap Save. On iPhone and iPad the file is named
  *   by weekday, so saving it replaces last week's and at most 7 pile up.
  */
-import { accountLabel, buildBackup, download, fileDate, shareBackup, shareFirst, type BuiltBackup } from './backup';
-import { getSetting, setSetting } from './db';
+import { accountLabel, backupSize, buildBackup, download, fileDate, shareBackup, shareFirst, tooBigHere, type BuiltBackup } from './backup';
+import { db, getSetting, setSetting } from './db';
 import { isIPhoneOrIPad } from './components/IosSaveTip';
 
 export interface DailyBackup {
@@ -56,6 +56,36 @@ export const getLastDaily = async () => (await getSetting<number>('lastDailyBack
 export async function addLog(item: BackupLogItem) {
   const log = (await getSetting<BackupLogItem[]>('backupLog')) ?? [];
   await setSetting('backupLog', [item, ...log].slice(0, LOG_SIZE));
+}
+
+// ─── A backup that didn't finish ────────────────────────────────────────────
+//
+// If iPhone closes the app while a backup is being made or handed to the Share
+// sheet, nothing gets a chance to say so. So the app writes down "saving" first
+// and clears it after; if it is still there the next time the app opens, that
+// backup didn't finish.
+
+interface Saving { at: number; kind: BackupLogItem['kind']; file: string }
+const SAVING = 'backupSaving';
+export const UNFINISHED = 'backupUnfinished';
+const loadedAt = Date.now();
+
+/** Write down that a backup is being made or saved. Doesn't wait, so it can run inside a tap before the Share sheet opens. */
+export function startSaving(kind: BackupLogItem['kind'], file: string) {
+  void setSetting(SAVING, { at: Date.now(), kind, file } satisfies Saving);
+}
+/** The backup was saved, cancelled, or failed with a message: nothing left unfinished. */
+export function doneSaving() {
+  void db.settings.delete(SAVING);
+}
+
+/** When the app opens: log a backup left unfinished last time, and keep a note for the bar. */
+export async function checkUnfinished() {
+  const s = await getSetting<Saving>(SAVING);
+  if (!s || s.at >= loadedAt) return;
+  await db.settings.delete(SAVING);
+  await addLog({ at: s.at, kind: s.kind, ok: false, file: s.file, account: accountLabel(), note: 'Didn’t finish: the app was closed while the backup was being made or saved.' });
+  await setSetting(UNFINISHED, s.at);
 }
 
 // ─── When ───────────────────────────────────────────────────────────────────
@@ -205,8 +235,15 @@ export async function runDailyIfDue(): Promise<Waiting> {
           if (perm !== 'granted') return { kind: 'allow', folder: dir.name } as Waiting;
           return (await saveDailyToFolder()) ?? ({ kind: 'none' } as Waiting);
         }
+        // Too big for this iPhone or iPad: daily backup is greyed out in Settings.
+        if (tooBigHere(await backupSize())) return { kind: 'none' } as Waiting;
         const name = isIPhoneOrIPad() ? weekdayFileName() : dailyFileName();
-        return { kind: 'save', backup: await buildBackup(), name } as Waiting;
+        startSaving('daily', name);
+        try {
+          return { kind: 'save', backup: await buildBackup(), name } as Waiting;
+        } finally {
+          doneSaving();
+        }
       })) ?? { kind: 'none' }
     );
   } catch (e) {
@@ -242,7 +279,17 @@ export async function saveDailyToFolder(): Promise<Waiting | undefined> {
 export async function saveDailyByDownload(w: Extract<Waiting, { kind: 'save' }>): Promise<boolean> {
   let where: 'download' | 'share' = 'download';
   if (shareFirst()) {
-    if (!(await shareBackup(w.backup.blob, w.name))) return false;
+    startSaving('daily', w.name);
+    try {
+      if (!(await shareBackup(w.backup.blob, w.name))) return false;
+    } catch (e) {
+      // Say what went wrong instead of quietly hiding the bar.
+      const msg = e instanceof Error ? e.message : String(e);
+      await finish({ at: Date.now(), kind: 'daily', ok: false, file: w.name, account: accountLabel(), note: `The Share sheet didn’t open (${msg}).` });
+      throw e;
+    } finally {
+      doneSaving();
+    }
     where = 'share';
   } else download(w.backup.blob, w.name);
   await finish({ at: Date.now(), kind: 'daily', ok: true, account: accountLabel(), entries: w.backup.entries, bytes: w.backup.blob.size, file: w.name, where, note: w.backup.sharesIncluded ? undefined : 'Sharing list not included (offline).' });

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { accountLabel, backupFileName, buildBackup } from '../backup';
 import { addLog } from '../autoBackup';
 import { IosSaveTip } from './IosSaveTip';
-import { BackupProgress, ReadyToSave, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, TooBigNotice, useBackupSaver, useBackupTooBig } from './SaveBackup';
 import { eraseJournalsLocal, signOut, syncSoon, useCloud } from '../cloud/cloud';
 import { resetSync } from '../cloud/sync';
 import { clearShares } from '../cloud/sharing';
@@ -102,6 +102,7 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
   const what = all ? (action === 'delete' && skipped.length ? 'all your own journals' : 'all journals') : `"${journals[0]?.name}"`;
   const n = `${entries} ${entries === 1 ? 'entry' : 'entries'}`;
 
+  const big = useBackupTooBig(all ? undefined : journals.map((j) => j.id));
   const saver = useBackupSaver(async (saved, b) => {
     await addLog({ at: Date.now(), kind: 'manual', ok: true, account: accountLabel(), entries: b.entries, bytes: b.blob.size, file: saved.file, where: saved.where });
     if (all) await setSetting('lastBackup', Date.now());
@@ -174,9 +175,10 @@ function ConfirmDialog({ action, signedIn, all, journals, skipped, entries, onCl
       {skipped.length > 0 && <p className="muted small">Journals others shared with you ({skipped.map((j) => j.name).join(', ')}) are not deleted. Only their owner can do that.</p>}
       <p className="muted small"><strong>Step 1:</strong> download a backup, so you can bring {all ? 'them' : 'it'} back later with Restore from backup.</p>
       <div className="row">
-        <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
+        <button className={`btn ${backedUp ? '' : 'primary'}`} disabled={busy || big.tooBig} onClick={backup}>{backedUp ? '✓ Backup downloaded' : 'Download backup'}</button>
       </div>
-      {!saver.ready && <IosSaveTip after={backedUp} />}
+      {big.tooBig && <TooBigNotice bytes={big.bytes} />}
+      {!saver.ready && !big.tooBig && <IosSaveTip after={backedUp} />}
       <BackupProgress progress={saver.progress} />
       <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       <p className="muted small"><strong>Step 2:</strong> {action === 'delete' ? 'delete' : 'erase'} when you are ready.</p>
