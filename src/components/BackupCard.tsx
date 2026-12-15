@@ -1,14 +1,14 @@
 import { Fold } from './Fold';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { accountLabel, backupFileName, buildBackup, canSaveAs, openBackup, restoreBackup, type BuiltBackup, type OpenedBackup, type Saved } from '../backup';
+import { accountLabel, backupFileName, buildBackup, canSaveAs, PHONE_BACKUP_LIMIT, openBackup, restoreBackup, type BuiltBackup, type OpenedBackup, type Saved } from '../backup';
 import { addLog, canUseFolder, chooseFolder, DEFAULT_TIME, folderAccess, getDaily, getFolder, LOG_SIZE, nextSlot, setDaily, type BackupLogItem } from '../autoBackup';
 import { useCloud } from '../cloud/cloud';
 import type { Member } from '../cloud/sharing';
 import { db, getSetting, setSetting } from '../db';
 import { JournalDot } from '../journals';
 import { IosSaveTip, isIPhoneOrIPad } from './IosSaveTip';
-import { BackupProgress, ReadyToSave, fileSize, useBackupSaver } from './SaveBackup';
+import { BackupProgress, ReadyToSave, TooBigNotice, fileSize, mb, useBackupSaver, useBackupTooBig } from './SaveBackup';
 import { Dialog } from './Sharing';
 
 const size = fileSize;
@@ -45,6 +45,7 @@ export function BackupCard() {
     else if (!isIPhoneOrIPad()) setMsg('Backup downloaded. Keep it somewhere safe, like OneDrive or iCloud Drive.');
   };
   const saver = useBackupSaver(saved);
+  const big = useBackupTooBig();
 
   // Shows "Working…" while it runs and any problem afterwards. Starts the work
   // before any await, so the Share sheet still counts as opened by the tap.
@@ -80,19 +81,20 @@ export function BackupCard() {
   return (
     <Fold id="backup" title="Backup" summary={lastSaved === undefined ? undefined : lastSaved ? `Last saved ${new Date(lastSaved).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : 'No backup on this device yet'}>
       <p className="muted">{cloud.user ? 'Your journal is saved on this computer and in your account online. A backup file is an extra copy you control.' : 'Your journal is saved in this browser on this computer. Download a backup now and then, so you have a copy if the browser data is ever cleared.'}</p>
-      <p className="muted small">We suggest a backup at least once a week. If this device goes a week without one, the app reminds you.</p>
+      <p className="muted small">We suggest a backup at least once a week.</p>
       <div className="row">
-        <button className={`btn ${saver.ready ? '' : 'primary'}`} onClick={backup} disabled={busy}>Download backup</button>
+        <button className={`btn ${saver.ready ? '' : 'primary'}`} onClick={backup} disabled={busy || big.tooBig}>Download backup</button>
         <label className="btn">
           Restore from backup
           <input type="file" accept=".zip" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
       </div>
+      {big.tooBig && <TooBigNotice bytes={big.bytes} />}
       <BackupProgress progress={saver.progress} />
       <ReadyToSave ready={saver.ready} busy={busy} onSave={saveReady} />
       {canSaveAs() && <p className="muted small">Download backup asks where to save the file. It starts in the folder you used last time.</p>}
-      {isIPhoneOrIPad() && <p className="muted small">Your backups are in Apple’s <strong>Files</strong> app, not in Paul Remembers. Open Files, go to the folder you saved to (such as iCloud Drive), tap <strong>⋯</strong> at the top right of the Files app and select <strong>List</strong> to see the whole file names and dates.</p>}
-      {!saver.ready && <IosSaveTip after={backedUp} />}
+      {isIPhoneOrIPad() && !big.tooBig && <p className="muted small">Your backups are in Apple’s <strong>Files</strong> app, not in Paul Remembers. Open Files, go to the folder you saved to (such as iCloud Drive), tap <strong>⋯</strong> at the top right of the Files app and select <strong>List</strong> to see the whole file names and dates.</p>}
+      {!saver.ready && !big.tooBig && <IosSaveTip after={backedUp} />}
       {msg && <div className="notice ok small">{msg}</div>}
       <p className="muted small">
         {count ?? 0} entries · {usage}
@@ -102,7 +104,7 @@ export function BackupCard() {
         {persisted && ' · Storage is protected'}
       </p>
 
-      <DailyBackup />
+      <DailyBackup tooBig={big.tooBig} />
       <BackupLog />
 
       {opened && <RestoreDialog backup={opened} onClose={() => setOpened(null)} onDone={(m) => (setOpened(null), setMsg(m))} />}
@@ -110,7 +112,7 @@ export function BackupCard() {
   );
 }
 
-function DailyBackup() {
+function DailyBackup({ tooBig }: { tooBig: boolean }) {
   const cfg = useLiveQuery(() => getDaily(), []);
   const folder = useLiveQuery(async () => (await getFolder())?.name ?? null, []);
   const last = useLiveQuery(() => getSetting<number>('lastDailyBackup'), []);
@@ -123,7 +125,8 @@ function DailyBackup() {
   }, [useFolder, folder, last]);
 
   if (cfg === undefined && folder === undefined) return null;
-  const on = !!cfg?.on;
+  // Too big for this iPhone or iPad: shown as off and greyed out (the daily backup doesn't run).
+  const on = !!cfg?.on && !tooBig;
   const time = cfg?.time ?? DEFAULT_TIME;
 
   const pickFolder = async () => {
@@ -147,10 +150,11 @@ function DailyBackup() {
   return (
     <div className="daily-backup">
       <h4>Daily backup</h4>
-      <label className="row check">
-        <input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked)} />
+      <label className="row check" style={tooBig ? { opacity: 0.5 } : undefined}>
+        <input type="checkbox" checked={on} disabled={tooBig} onChange={(e) => toggle(e.target.checked)} />
         <span>Back up every day</span>
       </label>
+      {tooBig && <p className="muted small">Not available on this {/iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad'}: your backup is over {mb(PHONE_BACKUP_LIMIT)}. Make backups in a browser on a PC or Mac.</p>}
       {on && (
         <>
           <label className="row">
