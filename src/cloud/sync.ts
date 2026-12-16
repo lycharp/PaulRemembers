@@ -222,7 +222,7 @@ export async function push(sb: SupabaseClient, userId: string, onProgress?: (lef
           continue;
         }
         const up = item.metaOnly ? { error: null } : await sb.storage.from('media').upload(path, bytes!, { upsert: true, contentType: m.blob.type || 'application/octet-stream' });
-        // The free online storage takes files up to 50 MB. Skip a bigger one instead
+        // The online storage takes (upload limit set in Supabase) files up to 50 MB. Skip a bigger one instead
         // of stopping the whole sync (which held back every photo queued after it).
         if (up.error && isTooBig(up.error as never)) {
           tooBig.push(entry.title || new Date(entry.date).toLocaleDateString());

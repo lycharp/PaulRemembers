@@ -16,9 +16,10 @@ import { Fold } from './Fold';
 import { askSure } from './Confirm';
 import { errText, SendInvite, useMyName } from './Sharing';
 
-// Free Supabase plan limits, for the Usage bars.
-const FREE_FILES = 1024 ** 3; // 1 GB of photos, videos and voice notes
-const FREE_DB = 500 * 1024 ** 2; // 500 MB database
+// Supabase Pro plan amounts, for the Usage bars (supabase.com/pricing, checked 2026-12-15).
+// The app can't read the plan from Supabase, so change these by hand if the plan changes.
+const PLAN_FILES = 100 * 1024 ** 3; // 100 GB of photos, videos and voice notes
+const PLAN_DB = 8 * 1024 ** 3; // 8 GB database
 
 const DAY = 864e5;
 /** "today", "yesterday", "3 days ago", else a date like "Nov 14". */
@@ -404,10 +405,10 @@ function Usage({ usage, totals, byId }: { usage?: AdminUsage[]; totals?: AdminTo
             <div><b>{totals.entries}</b><span className="muted small">entries</span></div>
             <div><b>{totals.entries_this_week}</b><span className="muted small">new this week</span></div>
           </div>
-          <div className="small"><strong>Photos, videos and voice notes:</strong> {size(totals.file_bytes)} of 1 GB free</div>
-          {bar(totals.file_bytes, FREE_FILES)}
-          <div className="small"><strong>Database:</strong> {size(totals.db_bytes)} of 500 MB free</div>
-          {bar(totals.db_bytes, FREE_DB)}
+          <div className="small"><strong>Photos, videos and voice notes:</strong> {size(totals.file_bytes)} of 100 GB</div>
+          {bar(totals.file_bytes, PLAN_FILES)}
+          <div className="small"><strong>Database:</strong> {size(totals.db_bytes)} of 8 GB</div>
+          {bar(totals.db_bytes, PLAN_DB)}
         </>
       )}
       {!usage ? <p className="muted small">Loading…</p> : (
