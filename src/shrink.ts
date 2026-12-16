@@ -1,5 +1,5 @@
 /**
- * The free online storage takes files up to 50 MB, and iPhone videos are often
+ * The online storage takes (upload limit set in Supabase) files up to 50 MB, and iPhone videos are often
  * bigger. Before such a video is saved, make a smaller copy (H.264 MP4, at most
  * 1280 pixels on the long side) that fits, so it can sync and be shared. The
  * copy also plays on Windows without the HEVC codec.
