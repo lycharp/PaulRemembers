@@ -10,7 +10,7 @@
 <main>
 <nav><a href="./">Open Paul Remembers</a><a href="terms.html">Terms of Service</a></nav>
 <h1>Privacy Policy</h1>
-<p class="muted">Paul Remembers, by PoquitoWare. Last updated December 14, 2026.</p>
+<p class="muted">Paul Remembers, by PoquitoWare. Last updated December 16, 2026.</p>
 
 <p>Paul Remembers is a personal journal app. This page explains, in plain language, what information it handles and where that information goes. We do not sell your information, show you ads, or share your journal with anyone you have not chosen to share it with.</p>
 
@@ -18,18 +18,22 @@
 <p>Everything you write, plus the photos, videos and audio you add, is stored in your web browser on your own computer or phone, and a copy is kept in our cloud database so it can sync (see below).</p>
 
 <h2>Signing in and syncing</h2>
-<p>Paul Remembers is invite-only, so you need to sign in to use it. When you sign in, your journals, entries and attachments are copied to our cloud database (hosted by Supabase) so they can sync between your devices. Only your account can read them, apart from anything you choose to share (see below).</p>
+<p>Paul Remembers is invite-only, so you need to sign in to use it. When you sign in, your journals, entries and attachments are copied to our cloud database (hosted by Supabase) so they can sync between your devices. In the app, only your account can see them, apart from anything you choose to share (see below).</p>
+<p>The online copy is not encrypted with a key only you hold. That means the people who run the service, our administrator and Supabase, could technically read it, for example when fixing a problem or restoring a backup. We do not look at your journals unless you ask us to help with something.</p>
 <p>To protect against loss, the cloud database and attachments are copied every night to private storage with Backblaze B2, encrypted with a password only we hold. Each nightly copy, and the earlier copy of anything changed or deleted, is kept for up to about 30 days and then removed. That means something you delete can remain in these encrypted copies for up to about 60 days in total.</p>
 
 <h2>Google sign-in</h2>
 <p>If you choose "Sign in with Google", we receive only your name, email address and Google profile picture, which Google provides with the basic sign-in permission. We use them only to identify your account and show who is signed in. We do not access your Gmail, Google Drive, contacts, calendar or any other Google data. Our use of information received from Google follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
 
 <h2>Sharing</h2>
-<p>You can share a journal with other people by adding their email address; they can then see it after they sign in. You can also share a single entry with a link. Anyone who has that link can view that entry, so only send it to people you trust. You can stop sharing at any time, after which the link stops working.</p>
+<p>You can share a journal with other people by adding their email address; they can then see it after they sign in. People you share a journal with can also see the comments and emoji reactions added to its entries, and who added them. You can also share a single entry with a link. Anyone who has that link can view that entry, so only send it to people you trust. You can stop sharing at any time, after which the link stops working.</p>
 
 <h2>Other services the app talks to</h2>
 <ul>
-<li><strong>Location:</strong> if you tap the button to add your current location, your browser asks your permission, and the coordinates are sent to OpenStreetMap's Nominatim service to look up the name of the place. Nothing else is sent with them.</li>
+<li><strong>Location:</strong> if you select the button to add your current location, your browser asks your permission, and the coordinates are sent to OpenStreetMap's Nominatim service to look up the name of the area. Nothing else is sent with them.</li>
+<li><strong>Nearby businesses:</strong> at the same time, the coordinates are sent to a free OpenStreetMap search service called Overpass (overpass-api.de, or overpass.private.coffee if the first is busy) to list the shops, cafés and other places close by. Nothing else is sent with them.</li>
+<li><strong>Invitations:</strong> when someone invites you, your email address is passed to our email provider, Resend, to send you the invitation.</li>
+<li><strong>Fonts:</strong> the app's handwriting-style font is loaded from Google Fonts, so Google sees that your device asked for it (as with any website using Google Fonts).</li>
 <li><strong>Audio transcription:</strong> turning a recording into text happens entirely on your device. The first time you use it, the speech model is downloaded from Hugging Face; your recordings are never uploaded.</li>
 </ul>
 
