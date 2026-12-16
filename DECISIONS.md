@@ -20,6 +20,8 @@ PR links go to https://github.com/lycharp/PaulRemembers/pull/NUMBER.
 | Paul's own journal export and entries are private and are never committed to the repo. | 2026-11-01 | [#1](https://github.com/lycharp/PaulRemembers/pull/1) |
 | Paul runs `supabase/setup.sql` himself in the Supabase SQL Editor after any PR that changes it. | 2026-11-02 | [#3](https://github.com/lycharp/PaulRemembers/pull/3) |
 | Every PR that makes or changes a decision adds a row to this file. | 2026-11-24 | This file |
+| Every PR that changes `supabase/setup.sql` raises its database version (at the end of the file) and `SETUP_VERSION` in src/cloud/admin.ts. The tests refuse a PR that forgets. | 2026-12-16 | [#96](https://github.com/lycharp/PaulRemembers/pull/96) |
+| Tests run on GitHub for every PR and again before each release is published. If one fails, nothing is published. | 2026-12-16 | [#96](https://github.com/lycharp/PaulRemembers/pull/96) |
 
 ## Product decisions
 
@@ -27,6 +29,8 @@ Newest first.
 
 | Date | Decision | PR |
 |---|---|---|
+| 2026-12-16 | **Admin shows whether the online database is up to date.** At the top of the Admin page: "Online database is up to date (version N)" in green, or a red box saying setup.sql needs running, with the 3 steps to do it (Paul, 2026-12-16). This replaces guessing whether setup.sql was run after a PR. | [#96](https://github.com/lycharp/PaulRemembers/pull/96) |
+| 2026-12-16 | **Health clean-up, nothing users can see.** The sync test is fixed (it still expected a deleted photo's file to vanish at once, but files now wait in Recently deleted), tests run on GitHub, the Keep Supabase awake job is gone (not needed on Supabase Pro), a build tool security notice is fixed, and the 5 database functions that were written twice in setup.sql are now written once. The online database ends up exactly the same (checked by running both versions on a test database and comparing). | [#96](https://github.com/lycharp/PaulRemembers/pull/96) |
 | 2026-12-16 | **Admin Usage shows the Supabase Pro amounts.** Photos, videos and voice notes are shown "of 100 GB" and the database "of 8 GB" (Pro plan, checked on supabase.com/pricing 2026-12-15), without the word "free". The app can't read the plan from Supabase, so these numbers are changed by hand if the plan changes. The 50 MB upload limit is still the one set in Supabase, so the too-big video message keeps 50 MB but no longer says "free". | [#95](https://github.com/lycharp/PaulRemembers/pull/95) |
 | 2026-12-15 | **iPhone and iPad don't offer backups over 400 MB.** The app adds up the photos, videos and recordings first. Over 400 MB, Download backup (in Settings, before deleting a journal, and before erasing) and Back up every day are greyed out with "too big to save on this iPhone, make a backup in a browser on a PC or Mac". Restore still works. Deleting one journal only counts that journal's size. 400 MB is a guess: iPhone doesn't tell web apps how big a file it can save, and Paul's ~650 MB backups failed without a word (Paul, 2026-12-15). If iPhone closes the app while a backup is being made or saved, the next open says "Your last backup didn't finish" and the Backup log says so too. A Share sheet error now shows on the daily bar instead of hiding it. Computers and Android are unchanged. | [#94](https://github.com/lycharp/PaulRemembers/pull/94) |
 | 2026-12-15 | **No more weekly backup reminder,** on any device (Paul, 2026-12-15). | [#94](https://github.com/lycharp/PaulRemembers/pull/94) |
@@ -122,6 +126,7 @@ Newest first.
 
 | Date | Idea | Why not |
 |---|---|---|
+| 2026-12-16 | A test-only iPhone app (Capacitor + TestFlight). | Paul: not at this time. What it would take is in the [app review](https://claude.ai/artifact/FsuG4xd2it4qKtAj6enp6x) and the [test app plan](https://claude.ai/artifact/Kk2tB57geEFDa26G31awVH). |
 | 2026-12-13 | Monthly long-term copies of the nightly backup. | Paul: what can be restored now (30 nights) is good enough. |
 | 2026-12-13 | A full-system "disaster drill" (restoring everything into a spare Supabase project). | Paul is thinking about it; not agreed. |
 | 2026-12-05 | Opening a shared journal straight away the first time someone invited opens the app. | Paul chose to show the shared journals on the empty page instead ([#84](https://github.com/lycharp/PaulRemembers/pull/84)). |

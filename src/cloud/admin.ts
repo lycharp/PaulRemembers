@@ -17,6 +17,23 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+/**
+ * The online database version this app expects: the number at the very end of
+ * supabase/setup.sql. Raise both together whenever setup.sql changes
+ * (npm test checks that they match).
+ */
+export const SETUP_VERSION = 1;
+
+/** The version setup.sql last wrote into the online database; 0 = from before version checks. */
+export async function onlineSetupVersion(): Promise<number> {
+  const { data, error } = await supabase().rpc('setup_version');
+  if (error) {
+    if (/schema cache|does not exist|could not find/i.test(error.message)) return 0;
+    throw error;
+  }
+  return Number(data ?? 0);
+}
+
 export const NEEDS_UPDATE = 'The online database needs the Admin update first (run the latest supabase/setup.sql in the Supabase SQL Editor).';
 
 // ─── Invite requests ───────────────────────────────────────────────────────

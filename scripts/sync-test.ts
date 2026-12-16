@@ -127,7 +127,8 @@ assert.equal((await db.entries.get('e1'))!.title, 'From phone');
 assert.equal(await db.entries.count(), 2);
 assert.equal(await sync.pendingCount(), 0);
 
-// Delete locally → tombstone on server, file removed.
+// Delete locally → tombstone on server. The file stays in storage so the
+// delete can be undone (Recently deleted); the nightly job removes it later.
 await db.transaction('rw', db.entries, db.media, async () => {
   await db.media.where('entryId').equals('e1').delete();
   await db.entries.delete('e1');
@@ -135,7 +136,7 @@ await db.transaction('rw', db.entries, db.media, async () => {
 await settle();
 await sync.push(sb, ME.id);
 assert.equal(tables.entries.find((r) => r.id === 'e1')!.deleted, true);
-assert.equal(files.has('e1/m1'), false);
+assert.equal(files.has('e1/m1'), true, 'file kept for Recently deleted');
 
 // Remote delete of e2 reaches us.
 Object.assign(tables.entries.find((r) => r.id === 'e2')!, { deleted: true, data: {}, updated_at: 20, synced_at: stamp() });
