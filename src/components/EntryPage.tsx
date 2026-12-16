@@ -17,7 +17,9 @@ import { EntryReactions } from './Reactions';
 import { EntryComments } from './Comments';
 import { Loading } from './Loading';
 import { askSure, CanUndo } from './Confirm';
-import { cloudUser } from '../cloud/cloud';
+import { cloudUser, syncNow, syncSoon } from '../cloud/cloud';
+import { usePeople } from '../cloud/people';
+import { ClashBar, ClashDialog, contentKey, type ClashChoice } from './EditClash';
 import { noteOpened } from '../cloud/sharing';
 
 async function fileToMedia(file: File, entryId: string, onShrink?: (fraction: number) => void): Promise<Media> {
@@ -147,6 +149,7 @@ export function EntryPage({ id }: { id?: string }) {
 
 function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry | null) => void; isNew: boolean }) {
   const [current, setCurrent] = useCurrentJournal();
+  const journals = useJournals();
   const [pendingMedia, setPendingMedia] = useState<Media[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
   const [busy, setBusy] = useState('');
@@ -318,13 +321,51 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
     if (to) go(to);
   };
 
-  const save = async (to?: string) => {
+  // Someone else editing the same entry: what it looked like when you started,
+  // and what it looks like now on this device (a sync brings in their change).
+  const startedAs = useRef(isNew ? '' : contentKey(draft));
+  const live = useLiveQuery(async () => (isNew ? undefined : (await db.entries.get(draft.id)) ?? null), [draft.id, isNew]);
+  const theirs = live === null ? null : live && contentKey(live) !== startedAs.current ? live : undefined;
+  // In a shared journal, look for their changes every minute while you write (normally every 5).
+  const { isShared } = usePeople();
+  const shared = !isNew && isShared(journals?.find((j) => j.id === draft.journalId));
+  useEffect(() => {
+    if (!shared || !cloudUser()) return;
+    const t = setInterval(() => document.visibilityState === 'visible' && syncSoon(0), 60 * 1000);
+    return () => clearInterval(t);
+  }, [shared]);
+  const [clash, setClash] = useState<{ theirs: Entry | null; to?: string } | null>(null);
+  /** Sync first (a few seconds at most), then: the other version if it changed since you started, null if deleted, false if not. */
+  const changedSince = async (): Promise<Entry | null | false> => {
+    if (cloudUser() && navigator.onLine) {
+      setBusy('Checking for changes from other devices…');
+      await Promise.race([syncNow().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+      setBusy('');
+    }
+    const now = await db.entries.get(draft.id);
+    if (!now) return null;
+    return contentKey(now) !== startedAs.current ? now : false;
+  };
+
+  const save = async (to?: string, choice?: ClashChoice) => {
     if (isNew && empty) return leave(to ?? '/');
     if (!hasTitle) return setNeedTitle(true); // Save needs a title: say so.
+    // Nothing changed: just close (saving would put back an older copy over anyone else's change).
+    if (!isNew && !dirty && !choice) return leave(to);
+    if (!isNew && !choice) {
+      const other = await changedSince();
+      if (other !== false) {
+        setLeavingTo(null);
+        return setClash({ theirs: other, to });
+      }
+    }
+    setClash(null);
+    if (choice === 'theirs') return leave(to);
+    if (choice === 'copy') return saveCopy();
     // Your icon joins the entry's row right away; the online database confirms it on the next sync.
     const me = cloudUser()?.id;
     const contributors = me && !(draft.contributors ?? []).includes(me) ? [...(draft.contributors ?? []), me] : draft.contributors;
-    const entry = { ...draft, contributors, updatedAt: Date.now() };
+    const entry = { ...draft, contributors, updatedAt: Date.now(), ...(me ? { editedBy: me } : {}) };
     await db.transaction('rw', db.entries, db.media, async () => {
       const kept = (id: string) => entry.mediaIds.includes(id);
       await db.media.bulkPut(pendingMedia.filter((m) => kept(m.id)).map((m) => (m.id in transcripts ? { ...m, transcript: transcripts[m.id] } : m)));
@@ -338,6 +379,32 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
     // Highlight the journal the entry went into (unless "All journals" is showing, which includes it).
     if (current !== 'all' && current !== entry.journalId) setCurrent(entry.journalId);
     leave(to ?? (isNew ? `/entry/${entry.id}` : undefined));
+  };
+
+  /** "Keep both": the other version stays as it is; yours becomes a new entry with its own copies of the photos and recordings. */
+  const saveCopy = async () => {
+    const me = cloudUser()?.id;
+    const copyId = newId();
+    const now = Date.now();
+    const copies: Media[] = [];
+    const mediaIds: string[] = [];
+    for (const id of draft.mediaIds) {
+      const m = pendingMedia.find((p) => p.id === id) ?? (await db.media.get(id));
+      if (!m) continue; // Gone from this device (the other version removed it): nothing to copy.
+      const transcript = id in transcripts ? transcripts[id] : m.transcript;
+      const copy: Media = { ...m, id: newId(), entryId: copyId, transcript };
+      copies.push(copy);
+      mediaIds.push(copy.id);
+    }
+    const entry: Entry = {
+      ...draft, id: copyId, title: `${draft.title.trim()} (my copy)`, mediaIds, sourceKey: undefined,
+      contributors: me ? [me] : undefined, editedBy: me, createdAt: now, updatedAt: now,
+    };
+    await db.transaction('rw', db.entries, db.media, async () => {
+      await db.media.bulkPut(copies);
+      await db.entries.put(entry);
+    });
+    leave(`/entry/${copyId}`);
   };
 
   // Ask first if there's something to lose; otherwise just close.
@@ -414,6 +481,7 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
         </div>
       </div>
 
+      {theirs !== undefined && <ClashBar theirs={theirs} />}
       <JournalPicker value={draft.journalId} onChange={(journalId) => set({ journalId })} />
       <input className="date-input" type="datetime-local" value={toLocalInput(draft.date)}
         onChange={(e) => e.target.value && set({ date: new Date(e.target.value).getTime() })} />
@@ -551,6 +619,10 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
             onInput={(e) => { e.currentTarget.textContent = ''; }} />
           {busy && <p className="muted">{busy}</p>}
         </Dialog>
+      )}
+      {clash && (
+        <ClashDialog theirs={clash.theirs} myTitle={draft.title.trim()} onClose={() => setClash(null)}
+          onChoose={(c) => void save(clash.to, c)} />
       )}
       {leavingTo != null && (
         <Dialog title={isNew ? 'Save this entry?' : 'Save your changes?'} onClose={() => setLeavingTo(null)}>

@@ -48,6 +48,8 @@ export interface Entry {
    * in (kept by the online database; shown in shared journals).
    */
   contributors?: string[];
+  /** Account id of whoever last saved a change to the writing (named in the "changed while you were editing" warning). */
+  editedBy?: string;
   createdAt: number;
   updatedAt: number;
 }
