@@ -1,6 +1,9 @@
 -- Journal app: cloud storage, sign-in and sharing.
 -- Paste this whole file into Supabase → SQL Editor → New query, then click Run.
 -- It is safe to run more than once.
+-- When it finishes, the Admin page says "Online database is up to date".
+-- Anyone changing this file: raise the number in "Database version" at the
+-- very end, and SETUP_VERSION in src/cloud/admin.ts to match (npm test checks).
 
 -- ─── Tables ────────────────────────────────────────────────────────────────
 
@@ -771,36 +774,8 @@ create policy "read" on public.trash for select to authenticated
 revoke all on public.trash from anon, authenticated;
 grant select on public.trash to authenticated;
 
--- Copy a row into the trash as it is deleted (the app blanks its data), and
--- take it out of the trash if it comes back some other way (e.g. a restore
--- from a downloaded backup).
-create or replace function public.keep_in_trash() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  k text := case tg_table_name when 'journals' then 'journal' when 'entries' then 'entry' else 'media' end;
-  o jsonb := to_jsonb(old);
-begin
-  if new.deleted and not old.deleted then
-    insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by)
-    values (k, old.id,
-            case k when 'journal' then old.id
-                   when 'entry' then o ->> 'journal_id'
-                   else (select journal_id from entries where id = o ->> 'entry_id') end,
-            o ->> 'entry_id', old.data, o ->> 'path', now(), auth.uid())
-    on conflict (kind, id) do update
-      set journal_id = excluded.journal_id, entry_id = excluded.entry_id, data = excluded.data,
-          path = excluded.path, deleted_at = excluded.deleted_at, deleted_by = excluded.deleted_by, from_backup = null;
-  elsif old.deleted and not new.deleted then
-    delete from trash where kind = k and id = old.id;
-  end if;
-  return new;
-end $$;
-drop trigger if exists keep_in_trash on public.journals;
-drop trigger if exists keep_in_trash on public.entries;
-drop trigger if exists keep_in_trash on public.media;
-create trigger keep_in_trash before update of deleted on public.journals for each row execute function public.keep_in_trash();
-create trigger keep_in_trash before update of deleted on public.entries  for each row execute function public.keep_in_trash();
-create trigger keep_in_trash before update of deleted on public.media    for each row execute function public.keep_in_trash();
+-- (keep_in_trash, which copies a row into the trash as it is deleted, is in
+-- the Version 6 section below, after the tables and helpers it uses.)
 
 -- Now, in the app's own clock (milliseconds), so every device takes the restored copy.
 create or replace function public.now_ms() returns bigint
@@ -824,73 +799,18 @@ begin
   delete from trash where kind = 'entry' and id = e;
 end $$;
 revoke execute on function public.restore_entry_row(text) from public, anon, authenticated;
-
-create or replace function public.restore_deleted(k text, i text) returns void
-language plpgsql security definer set search_path = public as $$
-declare t trash; e record;
-begin
-  select * into t from trash where kind = k and id = i and deleted_at > now() - keep_interval();
-  if not found then raise exception 'It is no longer in Recently deleted.'; end if;
-  if k = 'journal' then
-    if journal_role(i) is distinct from 'owner' then raise exception 'Only the journal''s owner can bring it back.'; end if;
-    update journals set data = t.data, deleted = false, updated_at = now_ms() where id = i;
-    delete from trash where kind = 'journal' and id = i;
-    -- Its entries that went with it (deleted up to an hour before it, or after).
-    for e in select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour' loop
-      perform restore_entry_row(e.id);
-    end loop;
-  elsif k = 'entry' then
-    if coalesce(journal_role(t.journal_id), '') not in ('owner', 'editor') then raise exception 'You can''t change that journal.'; end if;
-    if exists (select 1 from journals where id = t.journal_id and deleted) then
-      if journal_role(t.journal_id) <> 'owner' then raise exception 'Its journal was deleted.'; end if;
-      update journals set data = coalesce((select data from trash where kind = 'journal' and id = t.journal_id), data),
-                          deleted = false, updated_at = now_ms() where id = t.journal_id;
-    end if;
-    perform restore_entry_row(i);
-  else
-    raise exception 'Only journals and entries can be brought back here.';
-  end if;
-end $$;
-revoke execute on function public.restore_deleted(text, text) from public, anon;
-grant execute on function public.restore_deleted(text, text) to authenticated;
-
--- "Delete now": wipe the waiting copy straight away. Its files go that night.
-create or replace function public.erase_deleted(k text, i text) returns void
-language plpgsql security definer set search_path = public as $$
-declare t trash; entry_ids text[];
-begin
-  select * into t from trash where kind = k and id = i;
-  if not found then return; end if;
-  if (k = 'journal' and journal_role(i) is distinct from 'owner')
-     or (k <> 'journal' and coalesce(journal_role(t.journal_id), '') not in ('owner', 'editor')) then
-    raise exception 'You can''t change that journal.';
-  end if;
-  entry_ids := case k when 'journal' then array(select id from trash where kind = 'entry' and journal_id = i and deleted_at >= t.deleted_at - interval '1 hour')
-                      when 'entry' then array[i] else array[]::text[] end;
-  update trash set data = '{}', deleted_at = now() - (keep_interval() + interval '1 day')
-   where kind = 'media' and (entry_id = any(entry_ids) or (k = 'media' and id = i));
-  delete from trash where (kind = 'entry' and id = any(entry_ids)) or (k = 'journal' and kind = 'journal' and id = i);
-end $$;
-revoke execute on function public.erase_deleted(text, text) from public, anon;
-grant execute on function public.erase_deleted(text, text) to authenticated;
+-- (restore_deleted, erase_deleted ("Delete now") and empty_old_trash are in the
+-- Version 6 section below.)
 
 -- For the nightly job only (it signs in with the database password, not as a
--- person): files whose 30 days are up, then clearing those copies.
+-- person): files whose time is up. empty_old_trash (Version 6 section) then
+-- clears those copies.
 create or replace function public.trash_files_to_remove() returns setof text
 language sql stable security definer set search_path = public as $$
   select t.path from trash t join media m on m.id = t.id and m.deleted
    where t.kind = 'media' and t.path is not null and t.deleted_at <= now() - keep_interval()
 $$;
-create or replace function public.empty_old_trash() returns integer
-language plpgsql security definer set search_path = public as $$
-declare n integer;
-begin
-  delete from trash where deleted_at <= now() - keep_interval();
-  get diagnostics n = row_count;
-  return n;
-end $$;
 revoke execute on function public.trash_files_to_remove() from public, anon, authenticated;
-revoke execute on function public.empty_old_trash() from public, anon, authenticated;
 
 -- ─── Bringing things back from a nightly backup ───────────────────────────
 -- The "Restore from nightly backup" job (.github/workflows/restore-from-backup.yml)
@@ -911,52 +831,8 @@ language sql stable security definer set search_path = public as $$
    where s.kind = 'media' and s.row ->> 'path' is not null and coalesce(m.deleted, true)
      and not exists (select 1 from storage.objects o where o.bucket_id = 'media' and o.name = s.row ->> 'path')
 $$;
-
-create or replace function public.stage_backup(night date, include_changed boolean) returns text
-language plpgsql security definer set search_path = public as $$
-declare nj int; ne int; nm int;
-begin
-  -- Rows the online database no longer has at all come back as deleted ones first.
-  insert into journals (id, owner_id, owner_email, data, updated_at, deleted)
-    select row ->> 'id', (row ->> 'owner_id')::uuid, row ->> 'owner_email', '{}', (row ->> 'updated_at')::bigint, true
-      from backup_stage where kind = 'journal'
-         and exists (select 1 from auth.users u where u.id = (row ->> 'owner_id')::uuid)
-    on conflict (id) do nothing;
-  insert into entries (id, journal_id, author_id, data, updated_at, deleted)
-    select row ->> 'id', row ->> 'journal_id', (row ->> 'author_id')::uuid, '{}', (row ->> 'updated_at')::bigint, true
-      from backup_stage where kind = 'entry'
-         and exists (select 1 from auth.users u where u.id = (row ->> 'author_id')::uuid)
-    on conflict (id) do nothing;
-  insert into media (id, entry_id, data, path, updated_at, deleted)
-    select row ->> 'id', row ->> 'entry_id', '{}', row ->> 'path', (row ->> 'updated_at')::bigint, true
-      from backup_stage where kind = 'media'
-    on conflict (id) do nothing;
-
-  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup)
-    select 'journal', j.id, j.id, null, s.row -> 'data', null, now(), null, night
-      from backup_stage s join journals j on j.id = s.row ->> 'id'
-     where s.kind = 'journal' and j.deleted and not (s.row ->> 'deleted')::boolean
-    on conflict (kind, id) do nothing;
-  get diagnostics nj = row_count;
-  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup)
-    select 'entry', e.id, s.row ->> 'journal_id', null, s.row -> 'data', null, now(), null, night
-      from backup_stage s join entries e on e.id = s.row ->> 'id'
-     where s.kind = 'entry' and not (s.row ->> 'deleted')::boolean
-       and (e.deleted or (include_changed and e.data is distinct from s.row -> 'data'))
-    on conflict (kind, id) do nothing;
-  get diagnostics ne = row_count;
-  insert into trash (kind, id, journal_id, entry_id, data, path, deleted_at, deleted_by, from_backup)
-    select 'media', m.id, e.journal_id, s.row ->> 'entry_id', s.row -> 'data', s.row ->> 'path', now(), null, night
-      from backup_stage s join media m on m.id = s.row ->> 'id'
-      left join entries e on e.id = s.row ->> 'entry_id'
-     where s.kind = 'media' and m.deleted and not (s.row ->> 'deleted')::boolean
-    on conflict (kind, id) do nothing;
-  get diagnostics nm = row_count;
-  delete from backup_stage;
-  return format('%s journals, %s entries and %s photos, videos or recordings put in Recently deleted', nj, ne, nm);
-end $$;
 revoke execute on function public.backup_files_missing() from public, anon, authenticated;
-revoke execute on function public.stage_backup(date, boolean) from public, anon, authenticated;
+-- (stage_backup is in the Version 6 section below.)
 
 -- ─── Version 6: a journal is restored whole ───────────────────────────────
 -- A journal's sharing (who it's shared with, and private entry links),
@@ -1017,7 +893,9 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.journal_sharing(text, timestamptz) from public, anon, authenticated;
 
--- keep_in_trash, now also keeping a deleted journal's sharing.
+-- Copy a row into the trash as it is deleted (the app blanks its data), and
+-- take it out of the trash if it comes back some other way (e.g. a restore
+-- from a downloaded backup). A deleted journal also keeps its sharing.
 create or replace function public.keep_in_trash() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -1041,6 +919,12 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists keep_in_trash on public.journals;
+drop trigger if exists keep_in_trash on public.entries;
+drop trigger if exists keep_in_trash on public.media;
+create trigger keep_in_trash before update of deleted on public.journals for each row execute function public.keep_in_trash();
+create trigger keep_in_trash before update of deleted on public.entries  for each row execute function public.keep_in_trash();
+create trigger keep_in_trash before update of deleted on public.media    for each row execute function public.keep_in_trash();
 
 -- Put a journal's sharing back: the same people with the same Can read / Can
 -- edit, and its private entry links. Anyone shared with it since keeps theirs.
@@ -1451,3 +1335,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.admin_activity() to authenticated;
 
+-- ─── Database version ──────────────────────────────────────────────────────
+-- The Admin page compares this number with the one the app expects
+-- (SETUP_VERSION in src/cloud/admin.ts) and says whether this file needs to be
+-- run again. It is written last, so a run that stops on an error part-way
+-- doesn't claim to be up to date. Raise it whenever this file changes.
+insert into public.app_settings (key, value) values ('setup_version', '1')
+  on conflict (key) do update set value = excluded.value;
+create or replace function public.setup_version() returns integer
+language sql stable security definer set search_path = public as $$
+  select (value #>> '{}')::integer from app_settings where key = 'setup_version'
+$$;
+revoke execute on function public.setup_version() from public, anon;
+grant execute on function public.setup_version() to authenticated;

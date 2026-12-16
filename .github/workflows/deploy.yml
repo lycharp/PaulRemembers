@@ -26,6 +26,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The sync, backup and zip tests must pass before anything is published.
+      - run: npm test
       # Relative paths (base './'), so the same build works at
       # paulremembers.poquitoware.com and at lycharp.github.io/PaulRemembers/.
       - run: npm run build

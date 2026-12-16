@@ -3,7 +3,7 @@ import { useCloud } from '../cloud/cloud';
 import {
   adminActivity, adminDeleteJournal, adminGiveJournal, adminKeptJournals, adminPeople, adminRemoveMember, adminRequests,
   adminShares, adminTotals, adminUsage, approveRequest, declineRequest, getKeepDays, inactivate, KEEP_CHOICES, keepPreview,
-  reactivate, refreshAdmin, setAdmin, setKeepDays, useAdmin,
+  onlineSetupVersion, reactivate, refreshAdmin, setAdmin, setKeepDays, SETUP_VERSION, useAdmin,
   type Activity, type AdminPerson, type AdminRequest, type AdminShare, type AdminTotals, type AdminUsage, type KeptJournal,
 } from '../cloud/admin';
 import { refreshKeepDays } from '../cloud/trash';
@@ -71,8 +71,11 @@ export function AdminPage() {
   const [activity, setActivity] = useState<Activity[]>();
   const [error, setError] = useState('');
   const [v6Error, setV6Error] = useState('');
+  /** The online database's setup.sql version (0 = from before version checks), or an error. */
+  const [dbVersion, setDbVersion] = useState<number | string>();
 
   const reload = async () => {
+    onlineSetupVersion().then(setDbVersion, (e) => setDbVersion(errText(e)));
     try {
       const [r, p, s, u, t] = await Promise.all([adminRequests(), adminPeople(), adminShares(), adminUsage(), adminTotals()]);
       setRequests(r); setPeople(p); setShares(s); setUsage(u); setTotals(t ?? undefined);
@@ -117,6 +120,7 @@ export function AdminPage() {
     <div className="settings admin">
       <h1>Admin</h1>
       <p className="muted">Only admins see this page. It shows counts and dates only, never what anyone wrote.</p>
+      <DatabaseVersion version={dbVersion} />
       {error && <p className="notice error">{error}</p>}
       <Requests requests={requests} byId={byId} act={act} />
       {v6Error && <p className="notice error">Inactive people, the waiting time and the Activity log: {v6Error}</p>}
@@ -131,6 +135,24 @@ export function AdminPage() {
 }
 
 type Act = (fn: () => Promise<unknown>) => Promise<void>;
+
+/** Whether the latest supabase/setup.sql has been run in Supabase. */
+function DatabaseVersion({ version }: { version?: number | string }) {
+  if (version === undefined) return <p className="muted small">Checking the online database…</p>;
+  if (typeof version === 'string') return <p className="notice error">Couldn't check the online database: {version}</p>;
+  if (version >= SETUP_VERSION) return <p className="notice ok">Online database is up to date (version {version}).</p>;
+  return (
+    <div className="notice error">
+      <strong>The online database needs setup.sql run.</strong>{' '}
+      {version ? `It has version ${version}; this app needs version ${SETUP_VERSION}.` : `It is from before version checks; this app needs version ${SETUP_VERSION}.`}
+      <ol className="small">
+        <li>Open <a href="https://github.com/lycharp/PaulRemembers/blob/main/supabase/setup.sql" target="_blank" rel="noreferrer">setup.sql on GitHub</a> and select Copy raw file (the copy button above the code).</li>
+        <li>In Supabase, open SQL Editor → New query, paste it, and select Run.</li>
+        <li>Come back here and reload the page.</li>
+      </ol>
+    </div>
+  );
+}
 
 function Requests({ requests, byId, act }: { requests?: AdminRequest[]; byId: Map<string, AdminPerson>; act: Act }) {
   const waiting = (requests ?? []).filter((r) => r.status === 'waiting');

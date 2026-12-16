@@ -1,0 +1,37 @@
+name: Tests
+
+# Runs on every pull request, so a change that breaks syncing, backups or the
+# zip reader shows a red cross on the PR before it can be merged. The same
+# tests run again in "Deploy to GitHub Pages" before anything is published.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build reads the merge history for the version number
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # setup.sql must run cleanly on an empty database, and again on top of
+      # itself (that's how it is used in Supabase). The stub stands in for
+      # Supabase's own sign-in and storage tables.
+      - name: setup.sql runs on an empty database, twice
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -q -c 'create database setup_test'
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d setup_test < scripts/setup-sql/supabase-stub.sql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d setup_test < supabase/setup.sql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d setup_test < supabase/setup.sql
+          test "$(sudo -u postgres psql -tA -d setup_test -c 'select public.setup_version()')" = "$(grep -oP "values \('setup_version', '\K\d+" supabase/setup.sql)"
