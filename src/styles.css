@@ -1010,3 +1010,13 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 @media (max-width: 760px) { .shares-toggle { margin-left: 0; } }
 .fold-link { display: block; text-decoration: none; color: inherit; }
 .activity-list li.failed strong { color: var(--danger); }
+
+/* Someone else changed the entry you're editing (EditClash.tsx). */
+.clash-bar { margin: 10px 0 4px; }
+.clash-theirs { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 4px; }
+.clash-options { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.clash-option { display: flex; align-items: center; gap: 12px; }
+.clash-option .btn { min-width: 150px; flex: none; }
+@media (max-width: 520px) {
+  .clash-option { flex-direction: column; align-items: stretch; gap: 4px; }
+}
