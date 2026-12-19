@@ -12,6 +12,7 @@ import Dexie, { type Table, type Transaction } from 'dexie';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { needsShrink, shrinkVideo } from '../shrink';
 import { db, type Entry, type Journal, type Media } from '../db';
+import { fingerprint, getBlob, haveFiles, mediaSize, missingFileIds, prepare, replaceFile, storePrepared } from '../mediaStore';
 
 export type Kind = 'journal' | 'entry' | 'media';
 export type Role = NonNullable<Journal['role']>;
@@ -66,6 +67,9 @@ function queue(tx: Transaction, kind: Kind, id: string, deleted: boolean, entryI
   });
 }
 
+/** Media fields that change without the file changing (the file needn't upload again). */
+const DETAILS_ONLY = new Set(['poster', 'hash', 'size']);
+
 let tracking = false;
 export function trackChanges() {
   if (tracking) return;
@@ -76,7 +80,7 @@ export function trackChanges() {
     });
     table.hook('updating', function (mods, pk, _obj, tx) {
       const keys = Object.keys(mods as object);
-      queue(tx, kind, pk as string, false, undefined, kind === 'media' && keys.length > 0 && keys.every((k) => k === 'poster'));
+      queue(tx, kind, pk as string, false, undefined, kind === 'media' && keys.length > 0 && keys.every((k) => DETAILS_ONLY.has(k)));
     });
     table.hook('deleting', function (pk, obj, tx) {
       if (obj) queue(tx, kind, pk as string, true, (obj as unknown as Media).entryId);
@@ -89,13 +93,21 @@ export function trackChanges() {
 
 /** Run local writes that came from the server, without queueing them for upload. */
 export async function withoutSync(fn: () => Promise<void>) {
-  await db.transaction('rw', db.journals, db.entries, db.media, async (tx) => {
+  await db.transaction('rw', db.journals, db.entries, db.media, db.files, async (tx) => {
     (tx as unknown as Record<symbol, boolean>)[FROM_CLOUD] = true;
     await fn();
   });
 }
 
 export const pendingCount = () => sdb.outbox.count();
+
+/** Queue records for upload that were saved without it (such as photos restored one at a time). */
+export async function queueUploads(kind: Kind, ids: string[]) {
+  if (!ids.length) return;
+  const at = Date.now();
+  await sdb.outbox.bulkPut(ids.map((id): OutboxItem => ({ key: `${kind}:${id}`, kind, id, deleted: false, at })));
+  onQueued();
+}
 
 // ─── Push ───────────────────────────────────────────────────────────────────
 
@@ -126,7 +138,7 @@ async function done(item: OutboxItem, updatedAt?: number) {
 
 export async function push(sb: SupabaseClient, userId: string, onProgress?: (left: number, total: number) => void) {
   // A video too big to upload was set aside earlier; try it again (it can be made smaller now).
-  const big = await db.media.filter((m) => m.kind === 'video' && needsShrink(m.blob)).primaryKeys();
+  const big = await db.media.filter((m) => m.kind === 'video' && needsShrink({ size: mediaSize(m) })).primaryKeys();
   const waiting = new Set((await sdb.outbox.bulkGet(big.map((id) => `media:${id}`))).filter(Boolean).map((o) => o!.id));
   const add = big.filter((id) => !waiting.has(id)).map((id): OutboxItem => ({ key: `media:${id}`, kind: 'media', id, deleted: false, at: Date.now() }));
   if (add.length) await sdb.outbox.bulkPut(add);
@@ -146,6 +158,8 @@ export async function push(sb: SupabaseClient, userId: string, onProgress?: (lef
   const unreadable: string[] = [];
   /** Entries with a video too big for the online storage (it stays on this device). */
   const tooBig: string[] = [];
+  /** Problems worth a line in the Activity log: [what, journal id, detail]. */
+  const problems: [string, string, string][] = [];
   /** True when the call worked. Throws on other errors (like being offline), so the sync stops and retries later. */
   const refuse = (error: { code?: string; message?: string; statusCode?: string } | null) => {
     if (!error) return true;
@@ -207,39 +221,59 @@ export async function push(sb: SupabaseClient, userId: string, onProgress?: (lef
         // be unreadable (empty). Uploading it fails with "No content provided"
         // and used to stop all syncing, so skip it and say which entry it is in.
         // A video saved before shrinking existed: make the smaller copy now and keep it.
-        if (!item.metaOnly && m.kind === 'video' && needsShrink(m.blob)) {
-          const small = await shrinkVideo(m.blob);
+        let file = await getBlob(m);
+        if (!item.metaOnly && file && m.kind === 'video' && needsShrink(file)) {
+          const small = await shrinkVideo(file);
           if (small) {
-            m.blob = small;
-            await withoutSync(async () => void (await db.media.update(m.id, { blob: small })));
+            file = small;
+            await withoutSync(() => replaceFile(m, small));
           }
         }
-        const bytes = item.metaOnly ? null : await m.blob.arrayBuffer().catch(() => null);
-        if (!item.metaOnly && !bytes?.byteLength) {
-          unreadable.push(entry.title || new Date(entry.date).toLocaleDateString());
+        if (item.metaOnly && !file) {
+          // Only details changed, on a device without the file: nothing to send (its type isn't known here).
           await done(item);
           tick();
           continue;
         }
-        const up = item.metaOnly ? { error: null } : await sb.storage.from('media').upload(path, bytes!, { upsert: true, contentType: m.blob.type || 'application/octet-stream' });
+        const bytes = item.metaOnly ? null : await file?.arrayBuffer().catch(() => null);
+        if (!item.metaOnly && !bytes?.byteLength) {
+          unreadable.push(entry.title || new Date(entry.date).toLocaleDateString());
+          problems.push(['photo_unreadable', entry.journalId, `A ${m.kind} couldn't be read on this device, so it was not uploaded.`]);
+          await done(item);
+          tick();
+          continue;
+        }
+        const type = file?.type || (m as { type?: string }).type || '';
+        const up = item.metaOnly ? { error: null } : await sb.storage.from('media').upload(path, bytes!, { upsert: true, contentType: type || 'application/octet-stream' });
         // The online storage takes (upload limit set in Supabase) files up to 50 MB. Skip a bigger one instead
         // of stopping the whole sync (which held back every photo queued after it).
         if (up.error && isTooBig(up.error as never)) {
           tooBig.push(entry.title || new Date(entry.date).toLocaleDateString());
+          problems.push(['photo_too_big', entry.journalId, `A ${m.kind} of ${Math.round(bytes!.byteLength / 1e6)} MB is too big to upload; it stays on this device.`]);
           await done(item);
           tick();
           continue;
         }
         if (refuse(up.error as never)) {
-          const { blob, ...meta } = m;
-          const { error } = await sb.from('media').upsert({ id: m.id, entry_id: m.entryId, data: { ...meta, type: blob.type }, path, updated_at: now, deleted: false });
+          // The fingerprint of exactly what was uploaded goes with it, so every device can check its copy.
+          if (bytes) {
+            const hash = await fingerprint(bytes);
+            if (hash !== m.hash || bytes.byteLength !== m.size) {
+              m.hash = hash;
+              m.size = bytes.byteLength;
+              await withoutSync(async () => void (await db.media.update(m.id, { hash, size: bytes.byteLength })));
+            }
+          }
+          const { blob: _b, ...meta } = m;
+          const { error } = await sb.from('media').upsert({ id: m.id, entry_id: m.entryId, data: { ...meta, type }, path, updated_at: now, deleted: false });
           if (refuse(error)) await done(item, now);
-        }
+          else problems.push(['photo_upload', entry.journalId, `The account refused a ${m.kind}: ${error?.message ?? ''}`]);
+        } else problems.push(['photo_upload', entry.journalId, `The account refused a ${m.kind} file: ${(up.error as { message?: string } | null)?.message ?? ''}`]);
       }
     }
     tick();
   }
-  return { refused, unreadable, tooBig };
+  return { refused, unreadable, tooBig, problems };
 }
 
 // ─── Pull ───────────────────────────────────────────────────────────────────
@@ -284,7 +318,24 @@ async function inBatches<T>(items: T[], size: number, job: (item: T) => Promise<
 }
 const DOWNLOADS_AT_ONCE = 4;
 
-export async function pull(sb: SupabaseClient, user: { id: string; email?: string }, onFiles?: OnFiles) {
+/** Problems worth a line in the Activity log: what, entry id, detail. */
+export type OnProblem = (what: string, entryId: string, detail: string) => void;
+
+/**
+ * Fetch a file from the account and get it ready to store, checking it against
+ * its fingerprint. Undefined when it couldn't be downloaded.
+ */
+export async function downloadFile(sb: SupabaseClient, m: { id: string; entry_id: string; path: string | null; data: Record<string, unknown> }, onProblem?: OnProblem) {
+  const { data, error } = await sb.storage.from('media').download(m.path ?? `${m.entry_id}/${m.id}`);
+  if (error || !data) return undefined;
+  const { type, ...meta } = m.data;
+  const blob = new Blob([data], { type: (type as string) || data.type });
+  const p = await prepare({ ...(meta as unknown as Media), id: m.id, entryId: m.entry_id, blob });
+  if (meta.hash && meta.hash !== p.row.hash) onProblem?.('photo_check', m.entry_id, `The account's copy of a ${(meta.kind as string) || 'file'} doesn't match its fingerprint.`);
+  return p;
+}
+
+export async function pull(sb: SupabaseClient, user: { id: string; email?: string }, onFiles?: OnFiles, onProblem?: OnProblem) {
   const cursor = await getState<string>('cursor');
   const since = cursor ? new Date(new Date(cursor).getTime() - OVERLAP_MS).toISOString() : null;
   let maxSynced = cursor ?? '1970-01-01T00:00:00Z';
@@ -317,16 +368,21 @@ export async function pull(sb: SupabaseClient, user: { id: string; email?: strin
   });
   const sharedEntryIds = erows.filter((e) => newShared.includes(e.journal_id)).map((e) => e.id);
   if (since) for (const ids of chunks(sharedEntryIds)) mrows.push(...(await fetchAll<MediaRow>((f) => sb.from('media').select('*').in('entry_id', ids).order('id').range(f, f + PAGE - 1))));
+  // Files this device should have but doesn't (a download that failed, or a file
+  // that couldn't be read here): ask for them again, every time until they arrive.
+  if (since) {
+    const listed = new Set(mrows.map((m) => m.id));
+    const missing = (await missingFileIds()).filter((id) => !listed.has(id));
+    for (const ids of chunks(missing)) mrows.push(...(await fetchAll<MediaRow>((f) => sb.from('media').select('*').in('id', ids).order('id').range(f, f + PAGE - 1))));
+  }
 
   // Decide what to apply before opening the write transaction (it cannot wait on other work).
   const keys = [...jrows.map((r) => `journal:${r.id}`), ...erows.map((r) => `entry:${r.id}`), ...mrows.map((r) => `media:${r.id}`)];
   const known = new Map((await sdb.known.bulkGet(keys)).map((k, i) => [keys[i], k?.updatedAt]));
   const queued = new Set((await sdb.outbox.bulkGet(keys)).filter(Boolean).map((q) => q!.key));
   const localEntries = new Map((await db.entries.bulkGet(erows.map((e) => e.id))).filter(Boolean).map((e) => [e!.id, e!]));
-  const localMediaRows = (await db.media.bulkGet(mrows.map((m) => m.id))).filter(Boolean) as Media[];
-  const localMedia = new Set(localMediaRows.map((m) => m.id));
   // A file never changes once added, so for one this device already has, only the details (caption, video snapshot…) need updating.
-  const haveFile = new Set(localMediaRows.filter((m) => m.blob?.size > 0).map((m) => m.id));
+  const haveFile = await haveFiles(mrows.map((m) => m.id));
   /** Should a server version replace what this device has? */
   const isNewer = (key: string, updatedAt: number, localUpdatedAt?: number) => {
     const k = known.get(key);
@@ -335,20 +391,20 @@ export async function pull(sb: SupabaseClient, user: { id: string; email?: strin
     return true;
   };
 
-  // Download files (only new or changed ones), a few at a time.
-  const blobs = new Map<string, Blob>();
-  const toDownload = mrows.filter((m) => {
-    if (m.deleted || !m.path) return false;
-    const key = `media:${m.id}`;
-    if (localMedia.has(m.id) && (known.get(key) == null || !isNewer(key, m.updated_at))) return false;
-    return !haveFile.has(m.id);
-  });
+  // Download files this device doesn't have yet, a few at a time. Each is
+  // saved as soon as it arrives, so they are never all held in memory at once.
+  const stored = new Set<string>();
+  const toDownload = mrows.filter((m) => !m.deleted && !!m.path && !haveFile.has(m.id));
   let downloaded = 0;
   if (toDownload.length) onFiles?.(0, toDownload.length);
   await inBatches(toDownload, DOWNLOADS_AT_ONCE, async (m) => {
-    const { data, error } = await sb.storage.from('media').download(m.path!);
-    // On an error, it is tried again next time.
-    if (!error && data) blobs.set(m.id, new Blob([data], { type: (m.data.type as string) || data.type }));
+    // On an error, it is asked for again at the next sync (see "missing" above).
+    const p = await downloadFile(sb, m, onProblem).catch(() => undefined);
+    if (p) {
+      // Not if a newer delete arrived meanwhile: checked again below.
+      await withoutSync(() => storePrepared([p]));
+      stored.add(m.id);
+    } else onProblem?.('photo_download', m.entry_id, `A ${(m.data.kind as string) || 'file'} could not be downloaded; it will be tried again.`);
     onFiles?.(++downloaded, toDownload.length);
   });
 
@@ -404,9 +460,9 @@ export async function pull(sb: SupabaseClient, user: { id: string; email?: strin
         continue;
       }
       const { type: _type, ...meta } = m.data as Record<string, unknown>;
-      const blob = blobs.get(m.id);
-      if (blob) await db.media.put({ ...(meta as unknown as Media), id: m.id, entryId: m.entry_id, blob });
-      else if (haveFile.has(m.id) && known.get(key) != null && isNewer(key, m.updated_at)) {
+      if (stored.has(m.id)) {
+        // Saved above, with its details.
+      } else if (haveFile.has(m.id) && known.get(key) != null && isNewer(key, m.updated_at)) {
         const { blob: _b, id: _i, ...details } = meta as Partial<Media>;
         await db.media.update(m.id, { ...details, entryId: m.entry_id });
       } else continue;

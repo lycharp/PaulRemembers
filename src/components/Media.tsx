@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type C
 import { db, type Media } from '../db';
 import { useMediaUrl } from '../util';
 import { backfillPoster } from '../poster';
+import { getBlob } from '../mediaStore';
 import { Icon } from './Icon';
 import { askSure } from './Confirm';
 
@@ -38,7 +39,7 @@ export function MediaTile({ id, ...rest }: TileProps & { id: string }) {
   const media = useLiveQuery(async () => (await db.media.get(id)) ?? null, [id]);
   const url = useMediaUrl(id);
   const poster = usePoster(media ?? undefined);
-  if (media === null) return <MissingTile {...rest} />;
+  if (media === null || url === null) return <MissingTile {...rest} />;
   if (!media || !url) return <div className="tile tile-loading" style={rest.style} />;
   return <TileBody kind={media.kind} url={url} poster={poster} caption={media.caption} {...rest} />;
 }
@@ -186,11 +187,11 @@ const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', '
 /** Phones and tablets get the Share sheet (Save Image / Save Video); computers get a normal download. */
 const useShareSheet = () => window.matchMedia('(pointer: coarse)').matches && typeof navigator.canShare === 'function';
 
-function mediaFileName(m: Media) {
+function mediaFileName(m: Media, type: string) {
   const d = new Date(m.takenAt ?? Date.now());
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
-  const ext = EXT[m.blob.type] ?? (m.kind === 'video' ? 'mov' : 'jpg');
+  const ext = EXT[type] ?? (m.kind === 'video' ? 'mov' : 'jpg');
   return `Paul Remembers ${stamp}.${ext}`;
 }
 
@@ -199,8 +200,10 @@ function SaveMediaButton({ media }: { media: Media }) {
   const share = useShareSheet();
   const save = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const name = mediaFileName(media);
-    const file = new File([media.blob], name, { type: media.blob.type || (media.kind === 'video' ? 'video/quicktime' : 'image/jpeg') });
+    const blob = await getBlob(media);
+    if (!blob) return;
+    const name = mediaFileName(media, blob.type);
+    const file = new File([blob], name, { type: blob.type || (media.kind === 'video' ? 'video/quicktime' : 'image/jpeg') });
     if (share && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return; }
       catch (err) { if ((err as Error).name === 'AbortError') return; }
@@ -241,7 +244,7 @@ export function Lightbox({ ids, start, onClose }: { ids: string[]; start: number
         {media?.caption && <div className="lightbox-caption">{media.caption}</div>}
       </div>
       <button className="lightbox-close" onClick={onClose} aria-label="Close">×</button>
-      {media && media.kind !== 'audio' && media.blob && <SaveMediaButton media={media} />}
+      {media && media.kind !== 'audio' && url && <SaveMediaButton media={media} />}
       {i > 0 && <button className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), setI(i - 1))} aria-label="Previous">‹</button>}
       {i < ids.length - 1 && <button className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), setI(i + 1))} aria-label="Next">›</button>}
     </div>
@@ -353,7 +356,9 @@ export function EditTranscript({ id, pending, value, onChange, onBusy, onAddToEn
     onBusy(true);
     try {
       const { transcribe } = await import('../transcribe');
-      onChange((await transcribe(media.blob, setBusy)) || '(No speech found in this recording.)');
+      const blob = await getBlob(media);
+      if (!blob) throw new Error('the recording isn’t on this device');
+      onChange((await transcribe(blob, setBusy)) || '(No speech found in this recording.)');
     } catch (e) {
       setError(`Could not transcribe this recording: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

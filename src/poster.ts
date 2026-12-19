@@ -1,4 +1,5 @@
 import { db, isWritableJournal, type Media } from './db';
+import { getBlob } from './mediaStore';
 
 /**
  * A still picture from a video, used as its thumbnail. Browsers don't show a
@@ -99,7 +100,8 @@ export function backfillPoster(m: Media): Promise<string | undefined> {
   if (tried.has(m.id)) return Promise.resolve(undefined);
   tried.add(m.id);
   const job = chain.then(async () => {
-    const poster = await makePoster(m.blob).catch(() => undefined);
+    const blob = await getBlob(m);
+    const poster = blob ? await makePoster(blob).catch(() => undefined) : undefined;
     if (!poster) return undefined;
     const entry = await db.entries.get(m.entryId);
     const journal = entry && (await db.journals.get(entry.journalId));

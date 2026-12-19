@@ -358,19 +358,32 @@ const FAILED: Record<string, string> = {
   give_journal: 'Give a kept journal away', delete_journal: 'Delete a kept journal', keep_days: 'Change how long deleted things are kept',
 };
 
+/** Photo sync problems a device reported (Version 6.5); no titles or photos, just what happened. */
+const SYNC_PROBLEMS: Record<string, string> = {
+  photo_download: 'A photo or video didn’t download',
+  photo_wrong: 'Wrong photo or video found on a device',
+  photo_check: 'The account’s copy didn’t match its fingerprint',
+  photo_upload: 'A photo or video upload was refused',
+  photo_too_big: 'A video was too big to upload',
+  photo_unreadable: 'A photo or video couldn’t be read on a device',
+};
+
+const title = (a: Activity) =>
+  SYNC_PROBLEMS[a.action] ? `⚠ Sync problem: ${SYNC_PROBLEMS[a.action]}` : a.ok ? ACTIONS[a.action] ?? a.action : `✗ Failed: ${FAILED[a.action] ?? ACTIONS[a.action] ?? a.action}`;
+
 /** What happened, who did it, and whether it worked (kept a year). */
 function ActivityLog({ activity, byId }: { activity?: Activity[]; byId: Map<string, AdminPerson> }) {
   const [shown, setShown] = useState(25);
   if (!activity) return null;
   return (
     <Fold id="admin-activity" title="Activity" summary={activity[0] ? `Latest ${when(activity[0].at)}` : 'Nothing yet'}>
-      <p className="muted small">Restores, deletes, the nightly clean-up and admin changes, and anything that failed. Kept for a year.</p>
+      <p className="muted small">Restores, deletes, the nightly clean-up and admin changes, anything that failed, and photo sync problems a device reported. Kept for a year.</p>
       {!activity.length ? <p className="muted small">Nothing yet.</p> : (
         <ul className="plain admin-list activity-list">
           {activity.slice(0, shown).map((a, i) => (
             <li key={i} className={a.ok ? '' : 'failed'}>
               <div className="row">
-                <strong className="grow">{a.ok ? ACTIONS[a.action] ?? a.action : `✗ Failed: ${FAILED[a.action] ?? ACTIONS[a.action] ?? a.action}`}{a.journal_name ? ` · ${a.journal_name}` : ''}</strong>
+                <strong className="grow">{title(a)}{a.journal_name ? ` · ${a.journal_name}` : ''}</strong>
                 <span className="muted small">{when(a.at)}, {new Date(a.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
               </div>
               <div className="muted small">

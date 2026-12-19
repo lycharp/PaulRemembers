@@ -105,6 +105,10 @@ assert.equal(tables.journals.length, 1);
 assert.equal(tables.entries[0].journal_id, 'jA');
 assert.equal(tables.media[0].path, 'e1/m1');
 assert.ok(files.has('e1/m1'));
+// The upload carries a fingerprint of exactly what was uploaded (Version 6.5).
+const store = await import('../src/mediaStore');
+assert.equal(tables.media[0].data.hash, await store.fingerprint(await new Blob(['img']).arrayBuffer()), 'fingerprint goes with the photo');
+assert.equal((await db.media.get('m1'))!.hash, tables.media[0].data.hash, 'and is kept here too');
 
 // Pulling our own changes back must not queue anything or re-download.
 await sync.pull(sb, ME);
@@ -238,5 +242,101 @@ await settle();
 const old = await sync.push(sb, ME.id);
 assert.equal(old.refused.length, 0);
 assert.ok(tables.entries.find((r) => r.id === 'v2'));
+assert.equal(await sync.pendingCount(), 0);
+
+// ─── Version 6.5: photos kept right on every device ─────────────────────────
+const check = await import('../src/cloud/photoCheck');
+const problems: string[] = [];
+const onProblem = (what: string) => void problems.push(what);
+const serverPhoto = async (entryId: string, id: string, text: string) => {
+  const hash = await store.fingerprint(await new Blob([text]).arrayBuffer());
+  tables.media.push({ id, entry_id: entryId, data: { id, entryId, kind: 'photo', type: 'image/jpeg', hash }, path: `${entryId}/${id}`, updated_at: 1, deleted: false, synced_at: stamp() });
+  return hash;
+};
+let uploads = 0;
+const realUpload = sb.storage.from().upload;
+sb.storage.from = () => ({
+  upload: async (p: string, blob: Blob) => (uploads++, realUpload(p, blob)),
+  download: async (p: string) => (files.has(p) ? { data: files.get(p), error: null } : { data: null, error: { message: 'nf' } }),
+});
+
+// A download that fails is tried again at the next sync (it used to be skipped for good).
+tables.entries.push({ id: 'e5', journal_id: 'jA', data: { id: 'e5', journalId: 'jA', date: 1000, title: 'Radio', body: '', bookmarked: false, mediaIds: ['m5'], createdAt: 1, updatedAt: 1 }, updated_at: 1, deleted: false, synced_at: stamp() });
+const m5hash = await serverPhoto('e5', 'm5', 'radio sign');
+await sync.pull(sb, ME, undefined, onProblem);
+assert.equal(await db.media.get('m5'), undefined, 'download failed (file not there yet)');
+assert.deepEqual(problems, ['photo_download'], 'and it is logged');
+files.set('e5/m5', new Blob(['radio sign'], { type: 'image/jpeg' }));
+await sync.pull(sb, ME, undefined, onProblem);
+assert.equal(await (await store.getBlob(await db.media.get('m5')))!.text(), 'radio sign', 'the next sync gets it');
+assert.equal((await db.media.get('m5'))!.hash, m5hash);
+await settle();
+assert.equal(await sync.pendingCount(), 0, 'downloads are not queued for upload');
+
+// iPhone/iPad: files are kept as raw data in their own table.
+store.setRawStorage(true);
+await sync.withoutSync(async () => void (await Promise.all([db.media.clear(), db.files.clear()])));
+await sync.pull(sb, ME, undefined, onProblem);
+const m5 = (await db.media.get('m5'))!;
+assert.equal(m5.blob, undefined, 'no stored Blob on iPhone');
+assert.ok((await db.files.get('m5'))!.data instanceof ArrayBuffer, 'raw data instead');
+assert.equal(await (await store.getBlob(m5))!.text(), 'radio sign');
+
+// The wrong photo comes back from storage: the check notices and fetches the account's copy.
+await db.files.put({ id: 'm5', data: await new Blob(['someone else']).arrayBuffer(), type: 'image/jpeg' });
+store.setRepairer((m) => check.repairFile(sb, m, onProblem));
+store.forgetChecks();
+problems.length = 0;
+assert.equal(await store.checkFile((await db.media.get('m5'))!), true, 'repaired');
+assert.equal(await (await store.getBlob(await db.media.get('m5')))!.text(), 'radio sign', 'right photo again');
+assert.deepEqual(problems, ['photo_wrong'], 'logged');
+await settle();
+assert.equal(await sync.pendingCount(), 0, 'a repair is not uploaded');
+// A batch is checked at each sync too.
+await db.files.put({ id: 'm5', data: await new Blob(['wrong again']).arrayBuffer(), type: 'image/jpeg' });
+store.forgetChecks();
+await check.checkSome();
+assert.equal(await (await store.getBlob(await db.media.get('m5')))!.text(), 'radio sign', 'batch check repairs too');
+
+// A photo saved the old way (Blob in the row) moves to raw data once, without uploading or adding a fingerprint.
+await sync.withoutSync(async () => void (await db.media.put({ id: 'old', entryId: 'e5', kind: 'photo', blob: new Blob(['old way'], { type: 'image/png' }) })));
+assert.equal(await store.convertOldFiles(sync.withoutSync), 1);
+const oldRow = (await db.media.get("old"))!;
+assert.equal(oldRow.blob, undefined);
+assert.equal(oldRow.hash, undefined, 'the iPhone never adds fingerprints to older photos');
+assert.equal(await (await store.getBlob(oldRow))!.text(), 'old way');
+assert.equal((await store.getBlob(oldRow))!.type, 'image/png');
+assert.equal(await store.convertOldFiles(sync.withoutSync), 0, 'only once');
+await settle();
+assert.equal(await sync.pendingCount(), 0);
+// Deleting leaves the raw file behind until the tidy-up.
+await sync.withoutSync(async () => void (await db.media.delete('old')));
+await store.sweepFiles();
+assert.equal(await db.files.get('old'), undefined, 'left-over file removed');
+assert.ok(await db.files.get('m5'), 'files in use stay');
+
+// A new photo added on the iPhone: stored as raw data with its fingerprint, uploads with it.
+const fresh = await store.prepareAll([{ id: 'n1', entryId: 'e5', kind: 'photo', blob: new Blob(['backbone'], { type: 'image/jpeg' }) }]);
+await db.transaction('rw', db.media, db.files, () => store.storePrepared(fresh));
+await settle();
+uploads = 0;
+await sync.push(sb, ME.id);
+assert.equal(uploads, 1);
+assert.equal(await new Blob([files.get('e5/n1')!]).text(), 'backbone');
+assert.equal(tables.media.find((r) => r.id === 'n1')!.data.hash, await store.fingerprint(await new Blob(['backbone']).arrayBuffer()));
+assert.equal(tables.media.find((r) => r.id === 'n1')!.data.type, 'image/jpeg');
+
+// Computers give older photos in their own journals a fingerprint; only the details upload.
+store.setRawStorage(false);
+await sync.withoutSync(async () => void (await db.media.put({ id: 'w1', entryId: 'e5', kind: 'photo', blob: new Blob(['windows'], { type: 'image/jpeg' }) })));
+tables.media.push({ id: 'w1', entry_id: 'e5', data: { id: 'w1', entryId: 'e5', kind: 'photo', type: 'image/jpeg' }, path: 'e5/w1', updated_at: 1, deleted: false, synced_at: stamp() });
+files.set('e5/w1', new Blob(['windows'], { type: 'image/jpeg' }));
+assert.ok((await check.addFingerprints()) >= 1);
+await settle();
+uploads = 0;
+await sync.push(sb, ME.id);
+assert.equal(uploads, 0, 'the file is not uploaded again');
+assert.equal(tables.media.find((r) => r.id === 'w1')!.data.hash, await store.fingerprint(await new Blob(['windows']).arrayBuffer()));
+assert.equal(tables.media.find((r) => r.id === 'w1')!.data.type, 'image/jpeg', 'the file type is kept');
 assert.equal(await sync.pendingCount(), 0);
 console.log('sync test passed');

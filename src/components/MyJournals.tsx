@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { createJournal, db, isOwnJournal, JOURNAL_COLORS, updateJournal, type Journal } from '../db';
 import { JournalDot, useJournals } from '../journals';
-import { useCloud } from '../cloud/cloud';
+import { downloadJournalAgain, useCloud } from '../cloud/cloud';
 import { nameOf, nameWithState, usePeople } from '../cloud/people';
 import { leaveJournal } from '../cloud/sharing';
 import type { LocalJournal } from '../cloud/sync';
@@ -12,6 +12,34 @@ import { Icon } from './Icon';
 import { PersonIcon } from './People';
 import { askSure } from './Confirm';
 import { errText, JournalShares, ShareJournalDialog } from './Sharing';
+
+/**
+ * "Download again": replace this device's copy of a journal with the account's,
+ * for when a photo looks wrong or missing on this device only.
+ */
+function useDownloadAgain() {
+  const [busy, setBusy] = useState<string>();
+  const [msg, setMsg] = useState('');
+  const run = async (j: Journal) => {
+    setMsg('');
+    if (!(await askSure({
+      message: <>Download “{j.name}” again?</>,
+      yes: 'Yes, download again',
+      final: false,
+      note: 'This device’s copy of this journal is replaced with the one in your account. Nothing changes in your account or on your other devices. It can take a while for a journal with many photos.',
+    }))) return;
+    setBusy(j.id);
+    try {
+      await downloadJournalAgain(j.id);
+      setMsg(`“${j.name}” was downloaded again from your account.`);
+    } catch (err) {
+      setMsg(errText(err));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  return { busy, msg, run };
+}
 
 /**
  * Settings → My Journals (V5): each of your journals, with the people it's
@@ -24,6 +52,7 @@ export function MyJournalsCard() {
   const [deleting, setDeleting] = useState<Journal>();
   // Which journal the Share a journal box starts on ('' = the first one); undefined = closed.
   const [sharing, setSharing] = useState<string>();
+  const again = useDownloadAgain();
   const counts = useLiveQuery(async () => {
     const m = new Map<string, number>();
     await db.entries.each((e) => m.set(e.journalId, (m.get(e.journalId) ?? 0) + 1));
@@ -60,12 +89,14 @@ export function MyJournalsCard() {
             <div className="jm-actions">
               {canShare && !j.system && <button className="btn small ghost" onClick={() => setSharing(j.id)}><Icon name="share" className="inline-icon" /> Share</button>}
               <button className="btn small ghost" onClick={() => rename(j.id, j.name)}>Rename</button>
+              {canShare && <button className="btn small ghost" disabled={!!again.busy} onClick={() => again.run(j)}>{again.busy === j.id ? 'Downloading…' : 'Download again'}</button>}
               {journals.length > 1 && <button className="btn small ghost danger" onClick={() => setDeleting(j)}>Delete</button>}
             </div>
             {canShare && <JournalShares journal={j} />}
           </li>
         ))}
       </ul>
+      {again.msg && <p className="small">{again.msg}</p>}
       <div className="row">
         <button className="btn" onClick={add}><Icon name="plus" className="inline-icon" /> New journal</button>
         {canShare && shareable.length > 0 && <button className="btn" onClick={() => setSharing('')}><Icon name="share" className="inline-icon" /> Share a journal</button>}
@@ -86,6 +117,7 @@ export function SharedJournalsCard() {
   const { byEmail } = usePeople();
   const shared = useLiveQuery(async () => (await db.journals.toArray() as LocalJournal[]).filter((j) => !isOwnJournal(j)), []);
   const [msg, setMsg] = useState('');
+  const again = useDownloadAgain();
   if (!cloud.user || cloud.otherAccount || !shared) return null;
 
   const leave = async (j: LocalJournal, owner: string) => {
@@ -126,6 +158,7 @@ export function SharedJournalsCard() {
                     <span className={`grow muted small member-person ${person?.inactive ? 'inactive' : ''}`}>
                       From {person && <PersonIcon id={person.id} person={person} />} {ownerShown}
                     </span>
+                    <button className="btn small ghost" disabled={!!again.busy} onClick={() => again.run(j)}>{again.busy === j.id ? 'Downloading…' : 'Download again'}</button>
                     <button className="btn small ghost danger" onClick={() => leave(j, owner)}>Leave</button>
                   </div>
                 </li>
@@ -135,6 +168,7 @@ export function SharedJournalsCard() {
         </>
       )}
       {msg && <p className="small">{msg}</p>}
+      {again.msg && <p className="small">{again.msg}</p>}
     </Fold>
   );
 }

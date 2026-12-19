@@ -2,9 +2,10 @@ import JSZip from 'jszip';
 import { db, defaultJournalId, isOwnJournal, type Entry, type Journal, type Media } from './db';
 import { cloudUser, syncNow } from './cloud/cloud';
 import { clearShares, membersOf, setMembers, type Member } from './cloud/sharing';
-import { sdb } from './cloud/sync';
+import { queueUploads, sdb, withoutSync } from './cloud/sync';
 import { isIPhoneOrIPad } from './components/IosSaveTip';
 import { makeZip, openZip, type Progress, type ZipReader } from './zipfile';
+import { getBlob, mediaSize, prepare, storePrepared } from './mediaStore';
 
 /**
  * Everything lives in this browser's storage, so a backup file is the way to
@@ -49,7 +50,7 @@ export async function backupSize(journalIds?: string[]): Promise<number> {
   const kept = new Set((await db.journals.toArray()).filter((j) => isOwnJournal(j) && (!only || only.has(j.id))).map((j) => j.id));
   const entryIds = (await db.entries.toArray()).filter((e) => kept.has(e.journalId)).map((e) => e.id);
   let bytes = 0;
-  await db.media.where('entryId').anyOf(entryIds).each((m) => { bytes += m.blob?.size ?? 0; });
+  await db.media.where('entryId').anyOf(entryIds).each((m) => { bytes += mediaSize(m); });
   return bytes;
 }
 
@@ -65,8 +66,13 @@ export async function buildBackup(journalIds?: string[], onProgress?: Progress):
   const kept = new Set(journals.map((j) => j.id));
   const entries = (await db.entries.toArray()).filter((e) => kept.has(e.journalId));
   const entryIds = new Set(entries.map((e) => e.id));
-  const media = (await db.media.toArray()).filter((m) => entryIds.has(m.entryId));
-  const mediaMeta = media.map(({ blob, ...m }) => ({ ...m, type: blob.type, file: `media/${m.id}.${extFor(blob.type)}` }));
+  // One file at a time (on iPhone/iPad each is read from raw data). A file this device doesn't have is left out.
+  const media: { m: Media; blob: Blob }[] = [];
+  for (const m of await db.media.where('entryId').anyOf([...entryIds]).toArray()) {
+    const blob = await getBlob(m);
+    if (blob) media.push({ m, blob });
+  }
+  const mediaMeta = media.map(({ m: { blob: _b, ...m }, blob }) => ({ ...m, type: blob.type, file: `media/${m.id}.${extFor(blob.type)}` }));
   let shares: Record<string, Member[]> | undefined;
   let sharesIncluded = true;
   if (cloudUser()) {
@@ -78,7 +84,7 @@ export async function buildBackup(journalIds?: string[], onProgress?: Progress):
   }
   const data: BackupData = { version: 3, exportedAt: Date.now(), journals, entries, media: mediaMeta, shares };
   // Photos and videos are copied in one at a time, so a big journal doesn't run an iPhone out of memory.
-  const files = [{ name: 'journal.json', data: new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }) }, ...media.map((m, i) => ({ name: mediaMeta[i].file, data: m.blob }))];
+  const files = [{ name: 'journal.json', data: new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }) }, ...media.map((x, i) => ({ name: mediaMeta[i].file, data: x.blob }))];
   return { blob: await makeZip(files, onProgress), entries: entries.length, sharesIncluded };
 }
 
@@ -215,17 +221,23 @@ export async function restoreBackup(b: OpenedBackup, journalIds: string[], share
     .filter((e) => !existing.has(e.id))
     .map((e) => ({ ...e, journalId: groupOf(e) === OLD_BACKUP_GROUP ? fallback : e.journalId, mediaIds: e.mediaIds ?? [], updatedAt: now }));
   const freshIds = new Set(fresh.map((e) => e.id));
-  const media: Media[] = [];
+  // Photos go in one at a time (an iPhone keeps each as raw data, so holding
+  // them all would use too much memory). They are queued for upload only once
+  // their entries are in, so a sync in between can't skip them.
+  const mediaIds: string[] = [];
   for (const { type, file: path, ...m } of data.media) {
     if (!freshIds.has(m.entryId)) continue;
     const blob = await zip.blob(path, type);
-    if (blob) media.push({ ...m, blob });
+    if (!blob) continue;
+    const p = await prepare({ ...m, blob });
+    await withoutSync(() => storePrepared([p]));
+    mediaIds.push(m.id);
   }
-  await db.transaction('rw', db.journals, db.entries, db.media, async () => {
+  await db.transaction('rw', db.journals, db.entries, async () => {
     await db.journals.bulkPut(newJournals);
-    await db.media.bulkPut(media);
     await db.entries.bulkPut(fresh);
   });
+  await queueUploads('media', mediaIds);
   const result: RestoreResult = { entries: fresh.length, skipped: wanted.length - fresh.length, journals: newJournals.length, shared: 0 };
 
   // Sharing: only for journals that came back, and only online.
