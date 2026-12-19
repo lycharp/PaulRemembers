@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
+import { checkFile, getBlob } from './mediaStore';
 
 /** Tiny hash router: #/, #/entry/<id>, #/new, #/calendar, #/insights, #/import, #/settings */
 const readHash = () => window.location.hash.replace(/^#/, '') || '/';
@@ -36,21 +38,32 @@ export const go = (path: string) => {
   window.location.hash = path;
 };
 
-/** Object URL for a stored media blob, revoked when the component unmounts. */
+/**
+ * Object URL for a stored photo, video or recording, revoked when the
+ * component unmounts. null: this device doesn't have the file. The file is
+ * checked against its fingerprint once per session; a wrong one is replaced
+ * with the account's copy, and the new one shows when it arrives.
+ */
 export function useMediaUrl(id: string | undefined) {
-  const [url, setUrl] = useState<string>();
+  const media = useLiveQuery(async () => (id ? (await db.media.get(id)) ?? null : null), [id]);
+  const [url, setUrl] = useState<string | null>();
   useEffect(() => {
-    if (!id) return;
+    if (media === undefined) return;
     let u: string | undefined;
     let live = true;
-    db.media.get(id).then((m) => {
-      if (m && live) setUrl((u = URL.createObjectURL(m.blob)));
+    getBlob(media ?? undefined).then((blob) => {
+      if (!live) return;
+      if (!blob) return setUrl(null);
+      setUrl((u = URL.createObjectURL(blob)));
+      // Videos are checked in the background batches instead (reading a whole video here would use a lot of memory).
+      if (media && media.kind !== 'video') void checkFile(media);
     });
     return () => {
       live = false;
-      if (u) URL.revokeObjectURL(u);
+      // A little later, so the old picture stays up until the new one is ready.
+      if (u) setTimeout(() => URL.revokeObjectURL(u!), 2000);
     };
-  }, [id]);
+  }, [media]);
   return url;
 }
 

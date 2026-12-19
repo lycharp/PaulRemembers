@@ -12,7 +12,7 @@ export const UPLOAD_LIMIT = 50 * 1024 * 1024;
 const TARGET = 42 * 1024 * 1024;
 const AUDIO_BITRATE = 128_000;
 
-export const needsShrink = (blob: Blob) => blob.size > UPLOAD_LIMIT;
+export const needsShrink = (file: { size: number }) => file.size > UPLOAD_LIMIT;
 
 export async function shrinkVideo(blob: Blob, onProgress?: (fraction: number) => void): Promise<Blob | undefined> {
   if (typeof VideoEncoder === 'undefined') return undefined;

@@ -10,6 +10,10 @@ import { refreshComments } from './comments';
 import { refreshReactions } from './reactions';
 import { refreshKeepDays } from './trash';
 import { getState, linkDevice, pendingCount, pull, push, resetSync, sdb, setOnQueued, setState, trackChanges, withoutSync } from './sync';
+import { addFingerprints, checkSome, repairFile } from './photoCheck';
+import { forgetChecks, isIosDevice, setRepairer } from '../mediaStore';
+
+declare const __APP_VERSION__: string;
 
 const LINK_VERSION = 2;
 
@@ -68,6 +72,29 @@ export function syncSoon(delay = 3000) {
 
 const onFiles = (done: number, total: number) => set({ progress: done < total ? { what: 'download', done, total } : undefined });
 
+// ─── Sync problems → the Activity log on the Admin page ─────────────────────
+
+/** iPhone/iPad, Windows, Mac, Android or Linux, and the app version (no titles or photos). */
+function device() {
+  const ua = navigator.userAgent;
+  const kind = isIosDevice() ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'Linux';
+  return `${kind}, version ${__APP_VERSION__}`;
+}
+/** Each kind of problem is logged once per file per session. */
+const logged = new Set<string>();
+/** Write a sync problem to the Activity log (never stops anything). */
+export async function logProblem(what: string, journalId: string | null, detail: string, key = `${what}:${journalId}:${detail}`) {
+  if (!state.user || logged.has(key)) return;
+  logged.add(key);
+  await supabase().rpc('log_failure', { a: what, j: journalId, d: `${device()}: ${detail}` }).then(() => {}, () => {});
+}
+/** The same, for a file in an entry. */
+const onProblem = (what: string, entryId: string, detail: string) =>
+  void db.entries.get(entryId).then((e) => logProblem(what, e?.journalId ?? null, detail, `${what}:${entryId}`));
+
+// When a photo doesn't match its fingerprint, fetch the account's copy (signed in only).
+setRepairer(async (m) => (state.user && navigator.onLine ? repairFile(supabase(), m, onProblem) : false));
+
 export async function syncNow(): Promise<void> {
   const user = state.user;
   if (!user || state.otherAccount || !navigator.onLine) return;
@@ -87,10 +114,14 @@ export async function syncNow(): Promise<void> {
         await setState('linkVersion', LINK_VERSION);
       }
       set({ pending: await pendingCount() });
-      const { refused, unreadable, tooBig } = await push(sb, user.id, (left, total) =>
+      const { refused, unreadable, tooBig, problems } = await push(sb, user.id, (left, total) =>
         set({ pending: left, progress: total > 1 && left > 0 ? { what: 'upload', done: total - left, total } : undefined }));
+      for (const [what, journalId, detail] of problems) void logProblem(what, journalId, detail);
       set({ progress: undefined });
-      await pull(sb, user, onFiles);
+      await pull(sb, user, onFiles, onProblem);
+      // Check a few photos against their fingerprints, and (computers) give older ones a fingerprint.
+      await checkSome().catch((e) => console.warn('Could not check photos', e));
+      await addFingerprints().catch((e) => console.warn('Could not add fingerprints', e));
       // Names and icons of the people you share journals with (never stops a sync).
       await refreshPeople(sb).catch((e) => console.warn('Could not load people', e));
       // Everyone's emoji reactions on shared entries (never stops a sync either).
@@ -244,9 +275,10 @@ export async function signOut(keepLocal: boolean) {
 /** Remove the journal from this device only (the account copy stays). */
 export async function eraseLocal() {
   await withoutSync(async () => {
-    await Promise.all([db.journals.clear(), db.entries.clear(), db.media.clear()]);
+    await Promise.all([db.journals.clear(), db.entries.clear(), db.media.clear(), db.files.clear()]);
   });
   await resetSync();
+  forgetChecks();
 }
 
 /**
@@ -258,6 +290,7 @@ export async function eraseJournalsLocal(ids: string[]) {
   const mediaIds = await db.media.where('entryId').anyOf(entryIds).primaryKeys();
   await withoutSync(async () => {
     await db.media.bulkDelete(mediaIds);
+    await db.files.bulkDelete(mediaIds);
     await db.entries.bulkDelete(entryIds);
     await db.journals.bulkDelete(ids);
   });
@@ -268,6 +301,26 @@ export async function eraseJournalsLocal(ids: string[]) {
   });
   // Fetch everything again on the next sync, so the account's copy comes back.
   await setState('cursor', undefined);
+}
+
+/**
+ * Throw away this device's copy of one journal and download it again from the
+ * account. Changes not yet uploaded would be lost, so it first syncs and stops
+ * if any of this journal's changes are still waiting.
+ */
+export async function downloadJournalAgain(id: string) {
+  if (!state.user) throw new Error('Sign in first: the journal downloads from your account.');
+  if (!navigator.onLine) throw new Error("You're offline. Try again once you're connected.");
+  await syncNow();
+  const entryIds = await db.entries.where('journalId').equals(id).primaryKeys();
+  const mediaIds = await db.media.where('entryId').anyOf(entryIds).primaryKeys();
+  const keys = [`journal:${id}`, ...entryIds.map((e) => `entry:${e}`), ...mediaIds.map((m) => `media:${m}`)];
+  const waiting = (await sdb.outbox.bulkGet(keys)).filter(Boolean).length;
+  if (waiting) throw new Error(`${waiting} change${waiting === 1 ? ' in this journal is' : 's in this journal are'} still waiting to upload, so nothing was removed. Check your connection, wait for sync to finish, and try again.`);
+  await eraseJournalsLocal([id]);
+  forgetChecks();
+  await syncNow();
+  if (state.error) throw new Error(`The download didn't finish (${state.error}). It carries on at the next sync.`);
 }
 
 /** Replace another account's journal on this device with the signed-in one. */

@@ -20,6 +20,7 @@ import { askSure, CanUndo } from './Confirm';
 import { cloudUser, syncNow, syncSoon } from '../cloud/cloud';
 import { usePeople } from '../cloud/people';
 import { ClashBar, ClashDialog, contentKey, type ClashChoice } from './EditClash';
+import { prepareAll, storePrepared } from '../mediaStore';
 import { noteOpened } from '../cloud/sharing';
 
 async function fileToMedia(file: File, entryId: string, onShrink?: (fraction: number) => void): Promise<Media> {
@@ -366,9 +367,11 @@ function Editor({ draft, setDraft, isNew }: { draft: Entry; setDraft: (e: Entry 
     const me = cloudUser()?.id;
     const contributors = me && !(draft.contributors ?? []).includes(me) ? [...(draft.contributors ?? []), me] : draft.contributors;
     const entry = { ...draft, contributors, updatedAt: Date.now(), ...(me ? { editedBy: me } : {}) };
-    await db.transaction('rw', db.entries, db.media, async () => {
-      const kept = (id: string) => entry.mediaIds.includes(id);
-      await db.media.bulkPut(pendingMedia.filter((m) => kept(m.id)).map((m) => (m.id in transcripts ? { ...m, transcript: transcripts[m.id] } : m)));
+    const kept = (id: string) => entry.mediaIds.includes(id);
+    // Read the new files and fingerprint them first (that can't happen inside the save).
+    const added = await prepareAll(pendingMedia.filter((m) => kept(m.id)).map((m) => (m.id in transcripts ? { ...m, transcript: transcripts[m.id] } : m)));
+    await db.transaction('rw', db.entries, db.media, db.files, async () => {
+      await storePrepared(added);
       for (const [id, transcript] of Object.entries(transcripts)) {
         // Saved as empty text (not removed) so other devices also clear a deleted one when they sync.
         if (kept(id) && !pendingMedia.some((m) => m.id === id)) await db.media.update(id, { transcript });

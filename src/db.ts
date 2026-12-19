@@ -58,7 +58,18 @@ export interface Media {
   id: string;
   entryId: string;
   kind: MediaKind;
+  /**
+   * The file. On iPhone and iPad it is kept in the "files" table instead (see
+   * src/mediaStore.ts) and is missing here; read it with getBlob().
+   */
   blob: Blob;
+  /** Size of the file in bytes. */
+  size?: number;
+  /**
+   * Fingerprint of the file (SHA-256, hex). Syncs with the details, so any
+   * device can check that its copy is the right one (see src/mediaStore.ts).
+   */
+  hash?: string;
   caption?: string;
   /** Speech-to-text of an audio recording, once someone has asked for it. */
   transcript?: string;
@@ -69,11 +80,20 @@ export interface Media {
   place?: Place;
 }
 
+/** A file kept as raw data (iPhone/iPad). */
+export interface StoredFile {
+  id: string;
+  data: ArrayBuffer;
+  type: string;
+}
+
 class JournalDB extends Dexie {
   journals!: Table<Journal, string>;
   entries!: Table<Entry, string>;
   media!: Table<Media, string>;
   settings!: Table<{ key: string; value: unknown }, string>;
+  /** iPhone/iPad: the bytes of each photo, video and recording (by media id). */
+  files!: Table<StoredFile, string>;
 
   constructor() {
     super('journal');
@@ -97,6 +117,9 @@ class JournalDB extends Dexie {
           e.updatedAt = now;
         });
       });
+    // v3: iPhone and iPad keep files as raw data in their own table (Safari
+    // could hand back the wrong photo for a stored file).
+    this.version(3).stores({ files: 'id' });
     // Fresh installs get a default journal too.
     this.on('populate', (tx) => {
       const now = Date.now();
@@ -121,8 +144,10 @@ export async function setSetting(key: string, value: unknown) {
 }
 
 export async function deleteEntry(id: string) {
-  await db.transaction('rw', db.entries, db.media, async () => {
-    await db.media.where('entryId').equals(id).delete();
+  await db.transaction('rw', db.entries, db.media, db.files, async () => {
+    const ids = await db.media.where('entryId').equals(id).primaryKeys();
+    await db.files.bulkDelete(ids);
+    await db.media.bulkDelete(ids);
     await db.entries.delete(id);
   });
 }

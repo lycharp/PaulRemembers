@@ -112,6 +112,21 @@ assert.equal(old.journals[0].id, backup.OLD_BACKUP_GROUP);
 await backup.restoreBackup(old, [backup.OLD_BACKUP_GROUP]);
 assert.ok((await db.entries.get('o1'))!.journalId);
 
+// iPhone/iPad (files kept as raw data): backups still include photos, and restore brings them back.
+const store = await import('../src/mediaStore');
+store.setRawStorage(true);
+assert.ok((await store.convertOldFiles(sync.withoutSync)) >= 1);
+assert.equal((await db.media.get('m1'))!.blob, undefined);
+assert.equal(await backup.backupSize(['jA']), 3, 'size known without reading the file');
+const phone = await backup.buildBackup(['jA']);
+await sync.withoutSync(async () => void (await Promise.all([db.media.clear(), db.files.clear(), db.entries.where('journalId').equals('jA').delete(), db.journals.delete('jA')])));
+await settle();
+const back = await backup.restoreBackup(await backup.openBackup(phone.blob), ['jA']);
+assert.ok(back.entries >= 1);
+assert.equal(await (await store.getBlob(await db.media.get('m1')))!.text(), 'img', 'photo restored on iPhone');
+assert.ok((await db.files.get('m1'))!.data instanceof ArrayBuffer);
+store.setRawStorage(false);
+
 // Daily schedule.
 const t = (s: string) => new Date(s).getTime();
 assert.equal(auto.lastSlot('21:00', t('2026-11-10T22:00')), t('2026-11-10T21:00'));

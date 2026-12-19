@@ -14,6 +14,7 @@
  */
 import JSZip from 'jszip';
 import { db, defaultJournalId, newId, type Entry, type Media, type MediaKind, type Place } from '../db';
+import { prepareAll, storePrepared } from '../mediaStore';
 import { makePoster } from '../poster';
 import { needsShrink, shrinkVideo } from '../shrink';
 
@@ -331,8 +332,9 @@ export async function importAppleJournal(
       createdAt: now,
       updatedAt: now,
     };
-    await db.transaction('rw', db.entries, db.media, async () => {
-      await db.media.bulkAdd(media);
+    const ready = await prepareAll(media);
+    await db.transaction('rw', db.entries, db.media, db.files, async () => {
+      await storePrepared(ready, 'add');
       await db.entries.add(entry);
     });
     result.imported++;
