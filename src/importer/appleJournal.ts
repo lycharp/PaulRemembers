@@ -175,11 +175,14 @@ export async function isHeic(blob: Blob): Promise<boolean> {
   return /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)/.test(head);
 }
 
-/** HEIC is only viewable in Safari, so convert it to JPEG. */
+/**
+ * HEIC is only viewable in Safari, so convert it to JPEG. heic-to (a maintained
+ * build of libheif) replaced the unmaintained heic2any in December 2026; it is
+ * loaded only when a HEIC photo turns up, so the app itself stays small.
+ */
 export async function heicToJpeg(blob: Blob): Promise<Blob> {
-  const { default: heic2any } = await import('heic2any');
-  const out = await heic2any({ blob, toType: 'image/jpeg', quality: 0.92 });
-  return Array.isArray(out) ? out[0] : out;
+  const { heicTo } = await import('heic-to');
+  return heicTo({ blob, type: 'image/jpeg', quality: 0.92 });
 }
 
 async function toViewable(blob: Blob, kind: MediaKind): Promise<Blob> {

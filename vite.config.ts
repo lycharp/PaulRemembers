@@ -64,6 +64,6 @@ export default defineConfig({
   base: process.env.BASE_PATH ?? './',
   plugins: [react(), versionFile()],
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID), __APP_VERSION__: JSON.stringify(APP_VERSION) },
-  // heic2any (HEIC → JPEG) is large but only loaded when importing photos.
-  build: { chunkSizeWarningLimit: 1500 },
+  // heic-to (HEIC → JPEG, about 3.2 MB) is large but only loaded when a HEIC photo is added or imported.
+  build: { chunkSizeWarningLimit: 3500 },
 });
